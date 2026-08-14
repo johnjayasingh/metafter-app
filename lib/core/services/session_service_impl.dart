@@ -66,6 +66,9 @@ class SessionServiceImpl implements SessionService {
   }
 
   @override
+  ValueListenable<bool> get advertising => _engine.advertising;
+
+  @override
   Future<String?> start() async {
     // Idempotent: starting while active/starting is a no-op success.
     if (_state.value is! SessionIdle) return null;

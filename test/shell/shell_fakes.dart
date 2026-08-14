@@ -57,6 +57,13 @@ class FakeSessionService implements SessionService {
     yield* _nearbyCtrl.stream;
   }
 
+  /// Defaults to "discoverable" so the radar under test is never covered by
+  /// the scan-only warning; flip it to exercise that path.
+  final ValueNotifier<bool> advertisingNotifier = ValueNotifier<bool>(true);
+
+  @override
+  ValueListenable<bool> get advertising => advertisingNotifier;
+
   /// Test hook: push a nearby-peers snapshot to the radar.
   void emitNearby(List<NearbyPeer> peers) {
     _lastNearby = peers;

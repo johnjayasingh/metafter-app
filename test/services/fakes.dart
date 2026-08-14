@@ -338,10 +338,19 @@ class FakeProximityEngine implements ProximityEngine {
   bool isRunning = false;
 
   @override
-  Future<void> startSession(SessionConfig config) async => isRunning = true;
+  final ValueNotifier<bool> advertising = ValueNotifier<bool>(false);
 
   @override
-  Future<void> stopSession() async => isRunning = false;
+  Future<void> startSession(SessionConfig config) async {
+    advertising.value = !config.incognito;
+    isRunning = true;
+  }
+
+  @override
+  Future<void> stopSession() async {
+    advertising.value = false;
+    isRunning = false;
+  }
 
   @override
   bool isNearby(String peerSub) => nearbySubs.contains(peerSub);

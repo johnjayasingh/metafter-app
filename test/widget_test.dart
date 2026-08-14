@@ -1,5 +1,4 @@
-import 'dart:ui';
-
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:metafter/core/proximity/simulated_proximity_engine.dart';
 import 'package:metafter/core/routes/app_router.dart';
@@ -101,5 +100,25 @@ void main() {
     expect(find.text('You are not discoverable'), findsOneWidget);
     expect(engine.isRunning, isFalse);
     await engine.dispose();
+  });
+
+  testWidgets('radar rings span the card when nobody is nearby',
+      (tester) async {
+    // Regression: the radar Stack is handed loose constraints, so without a
+    // peer bubble (an Align, which fills) it shrink-wrapped to the centre
+    // avatar and painted the rings and pulse inside that ~108-wide box —
+    // invisible behind the avatar. Standing alone is the first thing every
+    // user sees, so this is the case that must be asserted, not the one with
+    // simulated peers in it.
+    installShellTestServices(session: FakeSessionService());
+    await pumpToHome(tester);
+    await tester.tap(find.text('Let’s Go!'));
+    await tester.pump();
+
+    final rings = find.byWidgetPredicate((w) =>
+        w is CustomPaint && w.painter.runtimeType.toString() == '_RingsPainter');
+    expect(rings, findsOneWidget);
+    expect(tester.getSize(rings).width, greaterThan(300));
+    expect(tester.getSize(rings).height, greaterThan(300));
   });
 }

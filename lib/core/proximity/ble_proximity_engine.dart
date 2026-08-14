@@ -89,7 +89,23 @@ class BleProximityEngine implements ProximityEngine {
   int _generation = 0;
 
   ble.PeripheralManager? _peripheral;
-  bool _peripheralAvailable = false;
+
+  /// Peripheral-role state, observable so the UI can say "others can't see
+  /// you" instead of counting down over a radio that is only listening.
+  final ValueNotifier<bool> _advertising = ValueNotifier<bool>(false);
+
+  bool get _peripheralAvailable => _advertising.value;
+  set _peripheralAvailable(bool value) => _advertising.value = value;
+
+  /// The GATT request listeners are attached once per [PeripheralManager];
+  /// [_startPeripheral] is retried, and re-subscribing on every attempt would
+  /// respond to each read/write request as many times as it has run.
+  bool _gattListenersAttached = false;
+
+  /// True while a [_startPeripheral] attempt is running (retries are periodic
+  /// and an attempt can outlive one tick).
+  bool _peripheralStartInFlight = false;
+
   ble.GATTService? _gattService;
 
   /// Peers keyed by the scan result's device remote id.
@@ -127,6 +143,9 @@ class BleProximityEngine implements ProximityEngine {
 
   @override
   bool get isRunning => _running;
+
+  @override
+  ValueListenable<bool> get advertising => _advertising;
 
   @override
   Future<void> startSession(SessionConfig config) async {
@@ -177,20 +196,20 @@ class BleProximityEngine implements ProximityEngine {
       if (!_running || gen != _generation) return;
 
       // The very first bring-up in a process routinely wedges while the
-      // manager is still settling (both test devices reproduced it); the next
-      // attempt succeeds. Without this retry the device silently spends the
-      // whole session scan-only — it can see peers but no peer can see it,
-      // which presents to users as one-way discovery.
+      // manager is still settling (both test devices reproduced it); a later
+      // attempt succeeds. Without a retry the device silently spends the whole
+      // session scan-only — it can see peers but no peer can see it, which
+      // presents to users as one-way discovery.
       if (!_peripheralAvailable) {
-        unawaited(Future<void>.delayed(const Duration(seconds: 3), () async {
-          if (!_running || gen != _generation || _peripheralAvailable) return;
-          debugPrint('BLE: retrying peripheral start');
-          await _startPeripheral(gen).timeout(
-            const Duration(seconds: 12),
-            onTimeout: () => _peripheralAvailable = false,
-          );
-        }));
+        unawaited(Future<void>.delayed(
+            const Duration(seconds: 3), () => _retryPeripheral(gen)));
       }
+      // Keeps re-attempting for as long as the session runs — a 4-hour session
+      // is far too long to give up on being discoverable after two tries.
+      // (This tracks our own attempts only: a stack that stops advertising
+      // without telling us still reads as up.) _retryPeripheral no-ops while
+      // advertising is up or an attempt is already in flight.
+      _periodic(const Duration(seconds: 15), gen, () => _retryPeripheral(gen));
     }
     await _startScanning(gen);
 
@@ -211,6 +230,10 @@ class BleProximityEngine implements ProximityEngine {
       await s.cancel();
     }
     _subs.clear();
+    // The GATT request listeners live in _subs, so they must be re-attached
+    // by the next session's _startPeripheral.
+    _gattListenersAttached = false;
+    _peripheralAvailable = false;
 
     try {
       await fbp.FlutterBluePlus.stopScan();
@@ -289,6 +312,7 @@ class BleProximityEngine implements ProximityEngine {
     await stopSession();
     await _nearbyCtrl.close();
     await _eventCtrl.close();
+    _advertising.dispose();
   }
 
   // -------------------------------------------------------------------------
@@ -371,6 +395,20 @@ class BleProximityEngine implements ProximityEngine {
   // Peripheral role — advertise + GATT server
   // -------------------------------------------------------------------------
 
+  /// Re-attempts the peripheral role mid-session. No-op once it is up, or
+  /// while an attempt is still in flight (attempts can take up to 12 s, which
+  /// straddles the 15 s retry tick).
+  void _retryPeripheral(int gen) {
+    if (!_running || gen != _generation) return;
+    if (_peripheralAvailable || _peripheralStartInFlight) return;
+    _peripheralStartInFlight = true;
+    debugPrint('BLE: retrying peripheral start');
+    unawaited(_startPeripheral(gen)
+        .timeout(const Duration(seconds: 12),
+            onTimeout: () => _peripheralAvailable = false)
+        .whenComplete(() => _peripheralStartInFlight = false));
+  }
+
   Future<void> _startPeripheral(int gen) async {
     _peripheralAvailable = false;
     try {
@@ -411,10 +449,13 @@ class BleProximityEngine implements ProximityEngine {
       }
       if (!_running || gen != _generation) return;
 
-      _subs.add(peripheral.characteristicReadRequested
-          .listen(_onCharacteristicRead, onError: (Object _) {}));
-      _subs.add(peripheral.characteristicWriteRequested
-          .listen(_onCharacteristicWrite, onError: (Object _) {}));
+      if (!_gattListenersAttached) {
+        _subs.add(peripheral.characteristicReadRequested
+            .listen(_onCharacteristicRead, onError: (Object _) {}));
+        _subs.add(peripheral.characteristicWriteRequested
+            .listen(_onCharacteristicWrite, onError: (Object _) {}));
+        _gattListenersAttached = true;
+      }
 
       await peripheral.removeAllServices();
       _gattService = _buildGattService();
@@ -921,10 +962,6 @@ class BleProximityEngine implements ProximityEngine {
     });
     _timers.add(t);
   }
-
-  /// Whether the advertise/GATT-server side came up (false on platforms
-  /// without peripheral support — the engine then runs scan-only).
-  bool get isAdvertising => _peripheralAvailable;
 }
 
 class _BlePeer {

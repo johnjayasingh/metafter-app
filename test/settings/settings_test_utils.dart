@@ -24,6 +24,9 @@ class FakeSessionService implements SessionService {
   Stream<List<NearbyPeer>> get nearby => Stream.value(const []);
 
   @override
+  final ValueNotifier<bool> advertising = ValueNotifier<bool>(false);
+
+  @override
   Future<String?> start() async => null;
 
   @override

@@ -51,7 +51,12 @@ class SwitchableProximityEngine implements ProximityEngine {
   void _listen(ProximityEngine e) {
     _nearbySub = e.nearbyPeers.listen(_nearby.add);
     _eventSub = e.events.listen(_events.add);
+    e.advertising.addListener(_mirrorAdvertising);
+    _mirrorAdvertising();
   }
+
+  void _unlisten(ProximityEngine e) =>
+      e.advertising.removeListener(_mirrorAdvertising);
 
   void _onFlip() {
     if (identical(_target, _attached)) return;
@@ -65,6 +70,7 @@ class SwitchableProximityEngine implements ProximityEngine {
 
     await _nearbySub?.cancel();
     await _eventSub?.cancel();
+    _unlisten(previous);
     if (previous.isRunning) {
       try {
         await previous.stopSession();
@@ -95,6 +101,14 @@ class SwitchableProximityEngine implements ProximityEngine {
 
   @override
   bool get isRunning => _attached.isRunning;
+
+  /// Mirrors the attached engine's flag, re-pointed on every hand-over.
+  final ValueNotifier<bool> _advertising = ValueNotifier<bool>(false);
+
+  @override
+  ValueListenable<bool> get advertising => _advertising;
+
+  void _mirrorAdvertising() => _advertising.value = _attached.advertising.value;
 
   @override
   Future<void> startSession(SessionConfig config) {
@@ -131,6 +145,8 @@ class SwitchableProximityEngine implements ProximityEngine {
     useSimulated.removeListener(_onFlip);
     await _nearbySub?.cancel();
     await _eventSub?.cancel();
+    _unlisten(_attached);
+    _advertising.dispose();
     await _nearby.close();
     await _events.close();
     await _real.dispose();

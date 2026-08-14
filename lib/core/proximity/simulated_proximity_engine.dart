@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hashlib;
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
 
 import '../domain/models.dart';
 import '../transport/envelope.dart';
@@ -74,6 +74,14 @@ class SimulatedProximityEngine implements ProximityEngine {
   @override
   bool get isRunning => _running;
 
+  /// Nothing is on the air here, but the simulation's whole point is to look
+  /// like a healthy session — so it reports itself discoverable while running
+  /// (and never in incognito, matching the real engine).
+  final ValueNotifier<bool> _advertising = ValueNotifier<bool>(false);
+
+  @override
+  ValueListenable<bool> get advertising => _advertising;
+
   @override
   Future<void> startSession(SessionConfig config) async {
     if (_disposed) return;
@@ -81,6 +89,7 @@ class SimulatedProximityEngine implements ProximityEngine {
 
     _config = config;
     _running = true;
+    _advertising.value = !config.incognito;
     final gen = ++_generation;
 
     await _ensureKeys();
@@ -119,6 +128,7 @@ class SimulatedProximityEngine implements ProximityEngine {
   Future<void> stopSession() async {
     _generation++;
     _running = false;
+    _advertising.value = false;
     for (final t in _timers) {
       t.cancel();
     }
@@ -272,6 +282,7 @@ class SimulatedProximityEngine implements ProximityEngine {
     await stopSession();
     await _nearbyCtrl.close();
     await _eventCtrl.close();
+    _advertising.dispose();
   }
 
   // ---------------------------------------------------------------------

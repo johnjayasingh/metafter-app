@@ -43,6 +43,10 @@ abstract class SessionService {
   /// empty list when idle).
   Stream<List<NearbyPeer>> get nearby;
 
+  /// Whether other devices can currently discover us — see
+  /// [ProximityEngine.advertising]. False while idle and in incognito.
+  ValueListenable<bool> get advertising;
+
   /// Uses SettingsRepository's duration/distance/mood/incognito values.
   /// Returns null on success or a user-displayable error message
   /// (e.g. "Bluetooth is off").

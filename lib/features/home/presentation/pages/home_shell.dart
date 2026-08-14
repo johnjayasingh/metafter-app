@@ -23,6 +23,10 @@ import 'find_person_screen.dart';
 import 'nearby_person_profile_screen.dart';
 import 'profile_settings_screen.dart';
 
+/// Home's slot on the deck axis (see [_HomeShellState]). Top-level because the
+/// Home card reads the same axis to fade its own chrome.
+const int _kHomeDeckIndex = 2;
+
 /// Swipeable host for the three primary tabs — Discover · Home/Meet · Messages —
 /// shown as a peeking card carousel under a shared header.
 ///
@@ -45,7 +49,7 @@ class _HomeShellState extends State<HomeShell>
   /// 2 = Home hub · 3 = Messages parked (Home peeks left) · 4 = Messages full.
   static const _discoverFullIndex = 0;
   static const _discoverIndex = 1;
-  static const _homeIndex = 2;
+  static const _homeIndex = _kHomeDeckIndex;
   static const _messagesIndex = 3;
   static const _messagesFullIndex = 4;
 
@@ -311,57 +315,73 @@ class _HomeShellState extends State<HomeShell>
       valueListenable: AppServices.I.session.state,
       builder: (context, sessionState, _) {
         final active = sessionState is SessionActive;
-        final immersive = _page == _homeIndex && active;
         return Scaffold(
-          // Fills the thin status-bar gap / corner triangles behind the cards —
-          // black under the immersive Meet home, white otherwise.
-          backgroundColor: immersive ? Colors.black : Colors.white,
-          body: SafeArea(
-            bottom: false,
-            child: _CardDeck(
-              position: _pagePos,
-              immersive: immersive,
-              homeTitle: active ? 'Meet' : 'Home',
-              onDragStart: () {
-                _detachPageListener();
-                _pageAnim.stop();
-              },
-              onSnap: _goToPage,
-              onHomeTap: () => _goToPage(_homeIndex),
-              onExpandDiscover: () => _goToPage(_discoverFullIndex),
-              onExpandMessages: () => _goToPage(_messagesFullIndex),
-              // Home hub — the frontmost deck card. Carries its own header +
-              // peeking neighbour-title preview over the Home/Meet gradient.
-              home: _HomeCard(
-                immersive: immersive,
-                active: active,
-                sessionState: sessionState,
-                photoPath: hasPhoto ? photo : null,
-                pendingCount: _pendingCount,
-                onIncognito: _setIncognito,
-                onPrev: () => _goToPage(_discoverIndex),
-                onNext: () => _goToPage(_messagesIndex),
-                onStart: _startSession,
-                onEnd: _endSession,
-                onGear: _openSettings,
-                onPersonTap: _openProfile,
-                onOpenSheet: () => _openConnectSheet(context),
-              ),
-              // Side pages slide in under the Home card; each lays out around
-              // the parked Home peek and can expand to a true full screen.
-              discoverBuilder: (expand) => _SideCard(
-                chevron: _SideChevron.right,
-                expand: expand,
-                peekInsetFrac: _kDiscoverPeekInset,
-                onBack: () => _goToPage(_homeIndex),
-                trailing: DiscoverViewToggle(gridMode: _discoverGrid),
-                child: _discoverBody,
-              ),
-              messagesBuilder: (expand) => _SideCard(
-                chevron: _SideChevron.left,
-                expand: expand,
-                onBack: () => _goToPage(_homeIndex),
-                child: _messagesBody,
+          // The status-bar gap / corner triangles behind the cards are painted
+          // by the body's own backdrop below, not by the Scaffold: its colour
+          // could only change once the deck animation settled, so the strip
+          // above the cards snapped black↔white a beat after the swipe.
+          backgroundColor: Colors.white,
+          body: ValueListenableBuilder<double>(
+            valueListenable: _pagePos,
+            // The deck subtree is passed through as `child` — it listens to
+            // _pagePos itself and must not be rebuilt once per drag frame.
+            builder: (context, pos, child) => ColoredBox(
+              color: !active
+                  ? Colors.white
+                  : Color.lerp(
+                      Colors.black,
+                      Colors.white,
+                      (pos - _homeIndex).abs().clamp(0.0, 1.0),
+                    )!,
+              child: child,
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: _CardDeck(
+                position: _pagePos,
+                sessionActive: active,
+                homeTitle: active ? 'Meet' : 'Home',
+                onDragStart: () {
+                  _detachPageListener();
+                  _pageAnim.stop();
+                },
+                onSnap: _goToPage,
+                onHomeTap: () => _goToPage(_homeIndex),
+                onExpandDiscover: () => _goToPage(_discoverFullIndex),
+                onExpandMessages: () => _goToPage(_messagesFullIndex),
+                // Home hub — the frontmost deck card. Carries its own header +
+                // peeking neighbour-title preview over the Home/Meet gradient.
+                home: _HomeCard(
+                  deckPosition: _pagePos,
+                  active: active,
+                  sessionState: sessionState,
+                  photoPath: hasPhoto ? photo : null,
+                  pendingCount: _pendingCount,
+                  onIncognito: _setIncognito,
+                  onPrev: () => _goToPage(_discoverIndex),
+                  onNext: () => _goToPage(_messagesIndex),
+                  onStart: _startSession,
+                  onEnd: _endSession,
+                  onGear: _openSettings,
+                  onPersonTap: _openProfile,
+                  onOpenSheet: () => _openConnectSheet(context),
+                ),
+                // Side pages slide in under the Home card; each lays out around
+                // the parked Home peek and can expand to a true full screen.
+                discoverBuilder: (expand) => _SideCard(
+                  chevron: _SideChevron.right,
+                  expand: expand,
+                  peekInsetFrac: _kDiscoverPeekInset,
+                  onBack: () => _goToPage(_homeIndex),
+                  trailing: DiscoverViewToggle(gridMode: _discoverGrid),
+                  child: _discoverBody,
+                ),
+                messagesBuilder: (expand) => _SideCard(
+                  chevron: _SideChevron.left,
+                  expand: expand,
+                  onBack: () => _goToPage(_homeIndex),
+                  child: _messagesBody,
+                ),
               ),
             ),
           ),
@@ -492,7 +512,7 @@ const double _kSideParallax = 0.10;
 class _CardDeck extends StatefulWidget {
   const _CardDeck({
     required this.position,
-    required this.immersive,
+    required this.sessionActive,
     required this.homeTitle,
     required this.home,
     required this.discoverBuilder,
@@ -507,8 +527,12 @@ class _CardDeck extends StatefulWidget {
   /// Continuous 0..4 deck axis (see [_HomeShellState]).
   final ValueNotifier<double> position;
 
-  /// True while an active Meet session makes the settled Home immersive (dark).
-  final bool immersive;
+  /// True whenever a Meet session is running, regardless of which page is
+  /// settled. A settled-page bool could only flip once the deck animation
+  /// completed, so the backdrop crossfade is driven from this plus the live
+  /// [position] instead — otherwise swiping *back* to Home stays white for the
+  /// whole drag and snaps to black at the end.
+  final bool sessionActive;
 
   /// The Home card's own title — the deck needs it to place the neighbour
   /// titles that flank it.
@@ -630,8 +654,12 @@ class _CardDeckState extends State<_CardDeck> {
                   Positioned.fill(
                     key: const ValueKey('deck-backdrop'),
                     child: ColoredBox(
-                      color: widget.immersive && t < 0.5
-                          ? Colors.black
+                      // Crossfade across the drag rather than snapping at the
+                      // half-way point: the backdrop is the full-bleed black
+                      // behind the immersive Meet home, and a hard switch made
+                      // the whole screen blink to white mid-swipe.
+                      color: widget.sessionActive
+                          ? Color.lerp(Colors.black, Colors.white, t1)!
                           : Colors.white,
                     ),
                   ),
@@ -797,7 +825,7 @@ class _CardDeckState extends State<_CardDeck> {
 /// The neighbour titles that flank it belong to the deck ([_DeckTitle]).
 class _HomeCard extends StatelessWidget {
   const _HomeCard({
-    required this.immersive,
+    required this.deckPosition,
     required this.active,
     required this.sessionState,
     required this.photoPath,
@@ -812,7 +840,10 @@ class _HomeCard extends StatelessWidget {
     required this.onOpenSheet,
   });
 
-  final bool immersive;
+  /// Live deck axis. The card's chrome (backdrop, header, title, depth cue)
+  /// reads its immersion from this rather than from a settled-page bool, so
+  /// dark→light happens across the swipe instead of in one jump at the end.
+  final ValueListenable<double> deckPosition;
   final bool active;
   final SessionState sessionState;
   final String? photoPath;
@@ -828,14 +859,23 @@ class _HomeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: immersive ? Colors.black : Colors.white,
+    // Only the chrome is rebuilt per drag frame; the gradient card and radar
+    // ride through as `body` untouched.
+    return ValueListenableBuilder<double>(
+      valueListenable: deckPosition,
+      builder: (context, pos, body) {
+        // 1 on the settled Meet home, 0 once a side page is parked.
+        final immersion = active
+            ? 1.0 - (pos - _kHomeDeckIndex).abs().clamp(0.0, 1.0)
+            : 0.0;
+        return ColoredBox(
+      color: Color.lerp(Colors.white, Colors.black, immersion)!,
       child: Column(
         children: [
           ValueListenableBuilder<bool>(
             valueListenable: AppServices.I.settings.incognitoScan,
             builder: (context, incognito, _) => _SharedHeader(
-              immersive: immersive,
+              immersion: immersion,
               incognito: incognito,
               // Advertising can't be hot-restarted mid-session, so the
               // visibility toggle is locked while active to avoid a false
@@ -848,7 +888,7 @@ class _HomeCard extends StatelessWidget {
           ),
           _PageTitleStrip(
             title: active ? 'Meet' : 'Home',
-            immersive: immersive,
+            immersion: immersion,
           ),
           Expanded(
             child: Stack(
@@ -863,9 +903,8 @@ class _HomeCard extends StatelessWidget {
                   bottom: 0,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: immersive
-                          ? const Color(0xFF2A2A2A)
-                          : const Color(0xFFE8EAF2),
+                      color: Color.lerp(const Color(0xFFE8EAF2),
+                          const Color(0xFF2A2A2A), immersion)!,
                       borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(36),
                       ),
@@ -874,21 +913,24 @@ class _HomeCard extends StatelessWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
-                  child: _DiscoverCard(
-                    photoPath: photoPath,
-                    sessionState: sessionState,
-                    pendingCount: pendingCount,
-                    onStart: onStart,
-                    onEnd: onEnd,
-                    onGear: onGear,
-                    onPersonTap: onPersonTap,
-                    onOpenSheet: onOpenSheet,
-                  ),
+                  child: body!,
                 ),
               ],
             ),
           ),
         ],
+      ),
+        );
+      },
+      child: _DiscoverCard(
+        photoPath: photoPath,
+        sessionState: sessionState,
+        pendingCount: pendingCount,
+        onStart: onStart,
+        onEnd: onEnd,
+        onGear: onGear,
+        onPersonTap: onPersonTap,
+        onOpenSheet: onOpenSheet,
       ),
     );
   }
@@ -1192,7 +1234,7 @@ class _DeckTitle extends StatelessWidget {
 
 class _SharedHeader extends StatelessWidget {
   const _SharedHeader({
-    required this.immersive,
+    required this.immersion,
     required this.incognito,
     required this.sessionActive,
     required this.onIncognito,
@@ -1200,7 +1242,8 @@ class _SharedHeader extends StatelessWidget {
     required this.onNext,
   });
 
-  final bool immersive;
+  /// 0 = light card, 1 = immersive Meet home; fractional mid-swipe.
+  final double immersion;
   final bool incognito;
 
   /// While true the incognito switch is locked (see finding [17]).
@@ -1229,7 +1272,7 @@ class _SharedHeader extends StatelessWidget {
               const Spacer(),
               _IncognitoSwitch(
                 value: incognito,
-                immersive: immersive,
+                immersion: immersion,
                 enabled: !sessionActive,
                 onChanged: onIncognito,
               ),
@@ -1281,16 +1324,18 @@ class _ArrowButton extends StatelessWidget {
 /// pages, which travel out of this band as their page is revealed. This one
 /// simply rides the card into its peek.
 class _PageTitleStrip extends StatelessWidget {
-  const _PageTitleStrip({required this.title, required this.immersive});
+  const _PageTitleStrip({required this.title, required this.immersion});
 
   final String title;
-  final bool immersive;
+
+  /// 0 = light card, 1 = immersive Meet home; fractional mid-swipe.
+  final double immersion;
 
   @override
   Widget build(BuildContext context) {
     final style = _titleStyle(
       size: _kTitleSize,
-      color: immersive ? Colors.white : Colors.black,
+      color: Color.lerp(Colors.black, Colors.white, immersion)!,
     );
     // Figma anchors the title by cap top (146 absolute); the strip runs on to
     // the content top (216) so the design's 39pt of air below it is real
@@ -1551,6 +1596,7 @@ class _DiscoverCard extends StatelessWidget {
           remaining: AppServices.I.session.remaining,
           reduceMotion: reduceMotion,
         ),
+        if (!state.incognito) _AdvertisingWarning(reduceMotion: reduceMotion),
         const SizedBox(height: 22),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -1570,6 +1616,74 @@ class _DiscoverCard extends StatelessWidget {
 
 /// "Time Remaining: 04:00" — live tick from the session service; the final
 /// 30 s pulse red (A14). At reduced motion the text turns red without pulsing.
+/// Says out loud when the peripheral role never came up: the session is
+/// running and scanning, but nobody can discover *this* phone.
+///
+/// Without this the failure is invisible — two phones side by side both count
+/// down "You are discoverable" and neither ever draws a bubble, which reads as
+/// the app simply not working. It only appears after a grace period so the
+/// normal few seconds of BLE bring-up don't flash a warning at every start.
+class _AdvertisingWarning extends StatefulWidget {
+  const _AdvertisingWarning({required this.reduceMotion});
+
+  final bool reduceMotion;
+
+  @override
+  State<_AdvertisingWarning> createState() => _AdvertisingWarningState();
+}
+
+class _AdvertisingWarningState extends State<_AdvertisingWarning> {
+  static const _grace = Duration(seconds: 20);
+
+  Timer? _graceTimer;
+  bool _past = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _graceTimer = Timer(_grace, () {
+      if (mounted) setState(() => _past = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _graceTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppServices.I.session.advertising,
+      builder: (context, advertising, _) {
+        final show = _past && !advertising;
+        return AnimatedOpacity(
+          opacity: show ? 1 : 0,
+          duration: Duration(milliseconds: widget.reduceMotion ? 0 : 250),
+          child: IgnorePointer(
+            ignoring: !show,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6, left: 24, right: 24),
+              child: Text(
+                "Others can't see you yet — retrying Bluetooth. "
+                'Try toggling Bluetooth off and on.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.25,
+                  color: Color(0xFFFFD8A8),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _CountdownText extends StatefulWidget {
   const _CountdownText({required this.remaining, required this.reduceMotion});
 
@@ -1855,46 +1969,58 @@ class _MeetRadarState extends State<_MeetRadar> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      alignment: Alignment.center,
-      clipBehavior: Clip.none,
-      children: [
-        const Positioned.fill(child: CustomPaint(painter: _RingsPainter())),
-        // Continuous pulse emanating from the centre while the session runs
-        // (A3; suppressed at reduced motion).
-        if (!widget.reduceMotion)
-          Positioned.fill(
-            child: AnimatedBuilder(
-              animation: _pulse,
-              builder: (_, _) =>
-                  CustomPaint(painter: _PulsePainter(_pulse.value)),
+    // SizedBox.expand, not a bare Stack: the Column above hands this a LOOSE
+    // width (its cross-axis alignment is centre), and a Stack under loose
+    // constraints shrink-wraps its non-positioned children. With nobody nearby
+    // the only such child is the ~108-wide centre avatar, so the Stack became
+    // 108 wide and every Positioned.fill — the range rings and the pulse —
+    // was painted inside that box, hidden behind the opaque avatar. The radar
+    // then looked like a bare bubble on a gradient to anyone standing alone,
+    // which is exactly the state a user sees first. It only ever looked right
+    // in tests and demos because a peer bubble (an Align, which does fill)
+    // stretched the Stack back out.
+    return SizedBox.expand(
+      child: Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          const Positioned.fill(child: CustomPaint(painter: _RingsPainter())),
+          // Continuous pulse emanating from the centre while the session runs
+          // (A3; suppressed at reduced motion).
+          if (!widget.reduceMotion)
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _pulse,
+                builder: (_, _) =>
+                    CustomPaint(painter: _PulsePainter(_pulse.value)),
+              ),
+            ),
+          for (final peer in _leaving.values)
+            AnimatedAlign(
+              key: ValueKey('leave-${peer.displayKey}'),
+              alignment: _alignmentFor(peer),
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeOut,
+              child: _exitBubble(peer),
+            ),
+          for (final peer in _peers.values)
+            AnimatedAlign(
+              key: ValueKey('peer-${peer.displayKey}'),
+              alignment: _alignmentFor(peer),
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeOut,
+              child: _enterBubble(peer),
+            ),
+          ValueListenableBuilder<MoodRing>(
+            valueListenable: AppServices.I.settings.mood,
+            builder: (context, mood, _) => _CenterAvatar(
+              photoPath: widget.photoPath,
+              ringColor: mood.color,
+              onGear: widget.onGear,
             ),
           ),
-        for (final peer in _leaving.values)
-          AnimatedAlign(
-            key: ValueKey('leave-${peer.displayKey}'),
-            alignment: _alignmentFor(peer),
-            duration: const Duration(milliseconds: 600),
-            curve: Curves.easeOut,
-            child: _exitBubble(peer),
-          ),
-        for (final peer in _peers.values)
-          AnimatedAlign(
-            key: ValueKey('peer-${peer.displayKey}'),
-            alignment: _alignmentFor(peer),
-            duration: const Duration(milliseconds: 600),
-            curve: Curves.easeOut,
-            child: _enterBubble(peer),
-          ),
-        ValueListenableBuilder<MoodRing>(
-          valueListenable: AppServices.I.settings.mood,
-          builder: (context, mood, _) => _CenterAvatar(
-            photoPath: widget.photoPath,
-            ringColor: mood.color,
-            onGear: widget.onGear,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1983,12 +2109,18 @@ class _RingsPainter extends CustomPainter {
     final center = size.center(Offset.zero);
     final maxR = size.shortestSide * 0.46;
     const ringCount = 6;
+    // Alphas are deliberately far heavier than the first pass (0.06–0.16): on a
+    // real handset, white at 0.06 over the green session gradient is invisible
+    // in daylight — the radar read as a bare avatar on a gradient, with none of
+    // the concentric "range rings" the design calls for (DESIGN_SPEC §4.2).
     for (var i = ringCount; i >= 1; i--) {
       final r = maxR * (i / ringCount);
       final paint = Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.2
-        ..color = Colors.white.withValues(alpha: 0.06 + (ringCount - i) * 0.02);
+        ..strokeWidth = 1.4
+        ..color = Colors.white.withValues(
+          alpha: 0.16 + (ringCount - i) * 0.045,
+        );
       canvas.drawCircle(center, r, paint);
     }
   }
@@ -2682,14 +2814,16 @@ class _GrayBtn extends StatelessWidget {
 class _IncognitoSwitch extends StatelessWidget {
   const _IncognitoSwitch({
     required this.value,
-    required this.immersive,
+    required this.immersion,
     required this.enabled,
     required this.onChanged,
   });
 
   /// `true` = incognito (hidden from others), `false` = public (visible).
   final bool value;
-  final bool immersive;
+
+  /// 0 = light card, 1 = immersive Meet home; fractional mid-swipe.
+  final double immersion;
 
   /// When false the switch is locked (an active session can't hot-restart
   /// advertising) and a tap explains why instead of flipping the value.
@@ -2700,9 +2834,11 @@ class _IncognitoSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final trackColor = value
         ? const Color(0xFFEAD0CB)
-        : (immersive
-              ? Colors.white.withValues(alpha: 0.22)
-              : AppColors.brandRed.withValues(alpha: 0.18));
+        : Color.lerp(
+            AppColors.brandRed.withValues(alpha: 0.18),
+            Colors.white.withValues(alpha: 0.22),
+            immersion,
+          )!;
     return Semantics(
       label: value ? 'Incognito mode on' : 'Public mode on',
       toggled: value,

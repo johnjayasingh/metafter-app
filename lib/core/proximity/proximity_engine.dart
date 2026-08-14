@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 
 import '../domain/models.dart';
 
@@ -24,6 +24,15 @@ abstract class ProximityEngine {
   Stream<PeerEvent> get events;
 
   bool get isRunning;
+
+  /// Whether the peripheral (advertise + GATT server) role is currently up —
+  /// i.e. whether other devices can discover *us*.
+  ///
+  /// False by design in incognito, and false whenever the platform stack
+  /// refused the peripheral role: the engine then degrades to scan-only, which
+  /// looks from the outside exactly like the *other* phone being broken. The UI
+  /// watches this so that failure is stated rather than silent.
+  ValueListenable<bool> get advertising;
 
   /// Start advertising (unless [SessionConfig.incognito]) and scanning.
   Future<void> startSession(SessionConfig config);

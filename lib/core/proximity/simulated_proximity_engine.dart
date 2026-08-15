@@ -125,6 +125,14 @@ class SimulatedProximityEngine implements ProximityEngine {
   }
 
   @override
+  Future<void> setIncognito(bool value) async {
+    final config = _config;
+    if (config == null || !_running) return;
+    _config = config.copyWith(incognito: value);
+    _advertising.value = !value;
+  }
+
+  @override
   Future<void> stopSession() async {
     _generation++;
     _running = false;

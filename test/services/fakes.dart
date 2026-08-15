@@ -30,8 +30,14 @@ class FakeProfileRepository implements ProfileRepository {
   @override
   final ValueNotifier<MyProfile?> profile;
 
+  /// Records whether the caller asked for the BLE-sized photo.
+  bool tinyPhotoRequested = false;
+
   @override
-  Future<ProfileCard> buildCard() async => _myCard;
+  Future<ProfileCard> buildCard({bool tinyPhoto = false}) async {
+    tinyPhotoRequested = tinyPhoto;
+    return _myCard;
+  }
 
   @override
   Future<void> clear() async => profile.value = null;
@@ -351,6 +357,9 @@ class FakeProximityEngine implements ProximityEngine {
     advertising.value = false;
     isRunning = false;
   }
+
+  @override
+  Future<void> setIncognito(bool value) async => advertising.value = !value;
 
   @override
   bool isNearby(String peerSub) => nearbySubs.contains(peerSub);

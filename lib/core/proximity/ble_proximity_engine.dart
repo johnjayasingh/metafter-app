@@ -78,6 +78,14 @@ class BleProximityEngine implements ProximityEngine {
   static const _peerTtl = Duration(seconds: 10);
   static const int _maxConcurrentCardReads = 2;
 
+  /// A peer whose ProfileCard never arrives stays an anonymous dashed bubble
+  /// that cannot be tapped to connect, so a GATT read that loses the race with
+  /// the peer's own connect attempt used to strand it for the whole session:
+  /// there were only ever two tries. Keep retrying, spaced out, while it is in
+  /// range.
+  static const int _maxCardReadAttempts = 8;
+  static const _cardReadRetryGap = Duration(seconds: 4);
+
   // -- state ---------------------------------------------------------------
 
   final _nearbyCtrl = StreamController<List<NearbyPeer>>.broadcast();
@@ -105,6 +113,10 @@ class BleProximityEngine implements ProximityEngine {
   /// True while a [_startPeripheral] attempt is running (retries are periodic
   /// and an attempt can outlive one tick).
   bool _peripheralStartInFlight = false;
+
+  /// Retry counter within this session, used to decide when to rebuild the
+  /// [ble.PeripheralManager] rather than retry against a wedged one.
+  int _peripheralAttempts = 0;
 
   ble.GATTService? _gattService;
 
@@ -234,6 +246,7 @@ class BleProximityEngine implements ProximityEngine {
     // by the next session's _startPeripheral.
     _gattListenersAttached = false;
     _peripheralAvailable = false;
+    _peripheralAttempts = 0;
 
     try {
       await fbp.FlutterBluePlus.stopScan();
@@ -257,6 +270,34 @@ class BleProximityEngine implements ProximityEngine {
     // run their (generation-gated) whenComplete after this returns. The
     // counter is instead reset at the start of the next session.
     if (!_nearbyCtrl.isClosed) _nearbyCtrl.add(const []);
+  }
+
+  @override
+  Future<void> setIncognito(bool value) async {
+    final config = _config;
+    if (config == null || !_running || config.incognito == value) return;
+    _config = config.copyWith(incognito: value);
+
+    if (value) {
+      // Hidden: tear the peripheral role down but keep scanning, so the user
+      // can still see who is around.
+      final peripheral = _peripheral;
+      if (peripheral != null) {
+        try {
+          await peripheral.stopAdvertising();
+        } catch (_) {}
+        try {
+          await peripheral.removeAllServices();
+        } catch (_) {}
+      }
+      _gattService = null;
+      _peripheralAvailable = false;
+      debugPrint('BLE: incognito on — advertising stopped');
+    } else {
+      // Visible again. The periodic retry would pick this up within 15 s
+      // anyway; do it now so the switch feels immediate.
+      _retryPeripheral(_generation);
+    }
   }
 
   @override
@@ -400,9 +441,23 @@ class BleProximityEngine implements ProximityEngine {
   /// straddles the 15 s retry tick).
   void _retryPeripheral(int gen) {
     if (!_running || gen != _generation) return;
+    // Incognito means "deliberately not advertising" — the retry must not
+    // quietly make the user discoverable again.
+    if (_config?.incognito ?? false) return;
     if (_peripheralAvailable || _peripheralStartInFlight) return;
     _peripheralStartInFlight = true;
-    debugPrint('BLE: retrying peripheral start');
+    _peripheralAttempts++;
+    // Every few failed attempts, throw the PeripheralManager away and build a
+    // fresh one. Retrying against a manager the vendor stack has already
+    // wedged just fails the same way forever, and the device spends the whole
+    // session able to see others but invisible to them — the one-way
+    // discovery users report.
+    if (_peripheralAttempts % 4 == 0) {
+      debugPrint('BLE: peripheral wedged — rebuilding the manager');
+      _peripheral = null;
+      _gattListenersAttached = false;
+    }
+    debugPrint('BLE: retrying peripheral start (#$_peripheralAttempts)');
     unawaited(_startPeripheral(gen)
         .timeout(const Duration(seconds: 12),
             onTimeout: () => _peripheralAvailable = false)
@@ -551,13 +606,13 @@ class BleProximityEngine implements ProximityEngine {
   }
 
   /// The ProfileCard value served over GATT: a 4-byte big-endian length header
-  /// followed by the JSON card with [ProfileCard.photoBase64] omitted. The
-  /// photo thumbnail is 15–60 KB and must never traverse GATT; BLE-discovered
-  /// peers render initials (acceptable — they are physically present). The
-  /// length prefix lets the reader know the exact size and stop correctly.
+  /// followed by the JSON card, carrying the photo only when it is small
+  /// enough for the chunked read ([_maxPhotoB64Bytes] — SessionService builds
+  /// this card with a 40px thumbnail for exactly that reason). The length
+  /// prefix lets the reader know the exact size and stop correctly.
   Uint8List _servedCardBytes() {
     final card = _config?.myCard;
-    final jsonStr = card == null ? '{}' : _cardJsonWithoutPhoto(card);
+    final jsonStr = card == null ? '{}' : _cardJsonWithSmallPhoto(card);
     final payload = utf8.encode(jsonStr);
     final out = Uint8List(4 + payload.length);
     final len = payload.length;
@@ -695,7 +750,8 @@ class BleProximityEngine implements ProximityEngine {
 
       if (peer.card == null &&
           !peer.cardReadInFlight &&
-          peer.cardReadAttempts <= 1 && // initial try + one retry
+          peer.cardReadAttempts < _maxCardReadAttempts &&
+          peer.canRetryCardRead(r.timeStamp) &&
           peer.meters <= budget * _budgetExitFactor) {
         // Pre-fetch out to the exit threshold so the card is already loaded by
         // the time the peer is admitted — the bubble appears as a person, not
@@ -780,6 +836,7 @@ class BleProximityEngine implements ProximityEngine {
 
   Future<void> _readCard(_BlePeer peer, int gen) async {
     peer.cardReadAttempts++;
+    peer.lastCardReadAt = DateTime.now();
     try {
       final chr = await _connectAndFind(peer.device, profileCardUuid);
       if (chr == null) return;
@@ -856,17 +913,32 @@ class BleProximityEngine implements ProximityEngine {
   // Outbound writes
   // -------------------------------------------------------------------------
 
-  /// JSON of [card] with the photo thumbnail omitted (never sent over BLE).
-  static String _cardJsonWithoutPhoto(ProfileCard card) {
-    final map = card.toJson()..remove('photo');
+  /// Largest base64 photo allowed through BLE. A 40px "tiny" thumbnail
+  /// (SessionService asks for one) lands well under this and rides along, so
+  /// peers render a face; anything bigger — a full 128px thumbnail that
+  /// reached here by another path — is still dropped rather than spending
+  /// tens of seconds of chunked GATT traffic on it.
+  static const int _maxPhotoB64Bytes = 8 * 1024;
+
+  /// JSON of [card] with an oversized photo thumbnail removed.
+  static String _cardJsonWithSmallPhoto(ProfileCard card) {
+    final map = card.toJson();
+    _dropOversizePhoto(map);
     return jsonEncode(map);
   }
 
-  /// Strips the embedded card's photo thumbnail from a request/response
-  /// payload JSON in place (the card lives under the `'card'` key).
+  /// Drops the embedded card's photo thumbnail from a request/response payload
+  /// in place when it is too big for BLE (the card lives under `'card'`).
   static void _stripCardPhoto(Map<String, dynamic> json) {
     final card = json['card'];
-    if (card is Map) card.remove('photo');
+    if (card is Map<String, dynamic>) _dropOversizePhoto(card);
+  }
+
+  static void _dropOversizePhoto(Map<String, dynamic> card) {
+    final photo = card['photo'];
+    if (photo is! String || photo.length > _maxPhotoB64Bytes) {
+      card.remove('photo');
+    }
   }
 
   Future<bool> _writeJsonTo(
@@ -985,6 +1057,16 @@ class _BlePeer {
   ProfileCard? card;
   bool cardReadInFlight = false;
   int cardReadAttempts = 0;
+
+  /// Sighting time of the last card-read attempt, so retries are paced instead
+  /// of firing on every advertisement.
+  DateTime? lastCardReadAt;
+
+  bool canRetryCardRead(DateTime now) {
+    final last = lastCardReadAt;
+    return last == null ||
+        now.difference(last) >= BleProximityEngine._cardReadRetryGap;
+  }
 
   /// Distance-budget hysteresis state (see [_emitNearby]). Admitted when the
   /// smoothed estimate first dips inside the budget; only evicted again once

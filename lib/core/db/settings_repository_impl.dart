@@ -35,7 +35,10 @@ class SettingsRepositoryImpl implements SettingsRepository {
   // -- state (defaults per contract) --------------------------------------
   final _mood = ValueNotifier<MoodRing>(MoodRing.networking);
   final _duration = ValueNotifier<Duration>(const Duration(hours: 4));
-  final _distance = ValueNotifier<double>(2.0);
+  // 5 m, not the old 2 m: the RSSI estimate is coarse (±10 dB swings are
+  // routine), so a 2 m budget filtered out people standing a metre or two away
+  // and the radar looked dead unless you were almost touching phones.
+  final _distance = ValueNotifier<double>(5.0);
   final _use24h = ValueNotifier<bool>(false);
   final _language = ValueNotifier<String>('English');
   final _reduceMotion = ValueNotifier<bool>(false);
@@ -103,7 +106,7 @@ class SettingsRepositoryImpl implements SettingsRepository {
     _duration.value = Duration(
         milliseconds: int.tryParse(map[_kDuration] ?? '') ??
             const Duration(hours: 4).inMilliseconds);
-    _distance.value = double.tryParse(map[_kDistance] ?? '') ?? 2.0;
+    _distance.value = double.tryParse(map[_kDistance] ?? '') ?? 5.0;
     _use24h.value = _bool(map[_kUse24h], false);
     _language.value = map[_kLanguage] ?? 'English';
     _reduceMotion.value = _bool(map[_kReduceMotion], false);

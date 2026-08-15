@@ -123,6 +123,14 @@ class SwitchableProximityEngine implements ProximityEngine {
   }
 
   @override
+  Future<void> setIncognito(bool value) {
+    // Remembered so a mid-session engine hand-over restarts in the same
+    // visibility state the user chose.
+    _config = _config?.copyWith(incognito: value);
+    return _attached.setIncognito(value);
+  }
+
+  @override
   Future<bool> sendRequest(String peerSub, ConnectRequestPayload payload) =>
       _attached.sendRequest(peerSub, payload);
 

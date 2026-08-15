@@ -77,7 +77,9 @@ class SessionServiceImpl implements SessionService {
     final duration = _settings.discoverableDuration.value;
     final incognito = _settings.incognitoScan.value;
     try {
-      final card = await _profile.buildCard();
+      // tinyPhoto: this card is served over GATT, where the full-size
+      // thumbnail does not fit and would be dropped — peers would see initials.
+      final card = await _profile.buildCard(tinyPhoto: true);
       await _engine.startSession(SessionConfig(
         duration: duration,
         maxMeters: _settings.distanceBudget.value,
@@ -106,11 +108,27 @@ class SessionServiceImpl implements SessionService {
 
     _peersSub = _engine.nearbyPeers.listen(_onNearby);
     _eventsSub = _engine.events.listen(_onPeerEvent);
+    _settings.incognitoScan.addListener(_onIncognitoChanged);
     return null;
+  }
+
+  /// Visibility flipped mid-session: hand it to the engine and re-publish the
+  /// state so the Meet caption follows ("You are discoverable" ↔ "You are in
+  /// incognito mode") instead of waiting for the next session.
+  void _onIncognitoChanged() {
+    final state = _state.value;
+    if (state is! SessionActive) return;
+    final incognito = _settings.incognitoScan.value;
+    if (state.incognito == incognito) return;
+    _state.value = SessionActive(endsAt: state.endsAt, incognito: incognito);
+    unawaited(_engine.setIncognito(incognito).catchError((Object e) {
+      debugPrint('SessionService: setIncognito failed: $e');
+    }));
   }
 
   @override
   Future<void> end() async {
+    _settings.incognitoScan.removeListener(_onIncognitoChanged);
     _ticker?.cancel();
     _ticker = null;
     await _peersSub?.cancel();

@@ -877,10 +877,6 @@ class _HomeCard extends StatelessWidget {
             builder: (context, incognito, _) => _SharedHeader(
               immersion: immersion,
               incognito: incognito,
-              // Advertising can't be hot-restarted mid-session, so the
-              // visibility toggle is locked while active to avoid a false
-              // "they can't see you" confirmation (finding [17]).
-              sessionActive: active,
               onIncognito: onIncognito,
               onPrev: onPrev,
               onNext: onNext,
@@ -1236,7 +1232,6 @@ class _SharedHeader extends StatelessWidget {
   const _SharedHeader({
     required this.immersion,
     required this.incognito,
-    required this.sessionActive,
     required this.onIncognito,
     required this.onPrev,
     required this.onNext,
@@ -1245,9 +1240,6 @@ class _SharedHeader extends StatelessWidget {
   /// 0 = light card, 1 = immersive Meet home; fractional mid-swipe.
   final double immersion;
   final bool incognito;
-
-  /// While true the incognito switch is locked (see finding [17]).
-  final bool sessionActive;
   final ValueChanged<bool> onIncognito;
   final VoidCallback onPrev;
   final VoidCallback onNext;
@@ -1273,7 +1265,6 @@ class _SharedHeader extends StatelessWidget {
               _IncognitoSwitch(
                 value: incognito,
                 immersion: immersion,
-                enabled: !sessionActive,
                 onChanged: onIncognito,
               ),
               const SizedBox(width: 4),
@@ -2815,7 +2806,6 @@ class _IncognitoSwitch extends StatelessWidget {
   const _IncognitoSwitch({
     required this.value,
     required this.immersion,
-    required this.enabled,
     required this.onChanged,
   });
 
@@ -2825,39 +2815,30 @@ class _IncognitoSwitch extends StatelessWidget {
   /// 0 = light card, 1 = immersive Meet home; fractional mid-swipe.
   final double immersion;
 
-  /// When false the switch is locked (an active session can't hot-restart
-  /// advertising) and a tap explains why instead of flipping the value.
-  final bool enabled;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    // The two states used to differ only by a pale pink track and which side
+    // the knob sat on — at a glance you could not tell whether you were
+    // hidden. Hidden is now a solid red track with a lit glyph.
     final trackColor = value
-        ? const Color(0xFFEAD0CB)
+        ? AppColors.brandRed
         : Color.lerp(
             AppColors.brandRed.withValues(alpha: 0.18),
             Colors.white.withValues(alpha: 0.22),
             immersion,
           )!;
+    final glyphColor =
+        value ? AppColors.brandRed : const Color(0xFFB9BEC4);
     return Semantics(
       label: value ? 'Incognito mode on' : 'Public mode on',
       toggled: value,
-      enabled: enabled,
-      child: Opacity(
-        opacity: enabled ? 1.0 : 0.5,
-        child: GestureDetector(
-          onTap: () {
-            if (!enabled) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  duration: Duration(seconds: 2),
-                  content: Text('End your session to change visibility.'),
-                ),
-              );
-              return;
-            }
-            onChanged(!value);
-          },
+      child: Builder(
+        builder: (context) => GestureDetector(
+          // Live: the engine tears advertising down and brings it back without
+          // ending the session, so this no longer has to be locked.
+          onTap: () => onChanged(!value),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             // Track proportions taken from the demo header: a squatter pill
@@ -2879,10 +2860,10 @@ class _IncognitoSwitch extends StatelessWidget {
                   shape: BoxShape.circle,
                   color: Colors.white,
                 ),
-                child: const Center(
+                child: Center(
                   child: CustomPaint(
-                    size: Size(16, 16),
-                    painter: _IncognitoHatPainter(),
+                    size: const Size(16, 16),
+                    painter: _IncognitoHatPainter(glyphColor),
                   ),
                 ),
               ),
@@ -2896,12 +2877,16 @@ class _IncognitoSwitch extends StatelessWidget {
 
 /// Minimal "incognito" glyph — a fedora hat over a pair of glasses.
 class _IncognitoHatPainter extends CustomPainter {
-  const _IncognitoHatPainter();
+  const _IncognitoHatPainter(this.color);
+
+  /// Lit (brand red) while hidden, greyed while visible — so the glyph states
+  /// which mode is active instead of just decorating the knob.
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
-      ..color = AppColors.brandRed
+      ..color = color
       ..style = PaintingStyle.fill;
     final w = size.width, h = size.height;
 
@@ -2924,7 +2909,7 @@ class _IncognitoHatPainter extends CustomPainter {
 
     // Glasses.
     final stroke = Paint()
-      ..color = AppColors.brandRed
+      ..color = color
       ..style = PaintingStyle.stroke
       ..strokeWidth = h * 0.07;
     canvas.drawCircle(Offset(w * 0.30, h * 0.74), h * 0.13, stroke);
@@ -2937,5 +2922,6 @@ class _IncognitoHatPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _IncognitoHatPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _IncognitoHatPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

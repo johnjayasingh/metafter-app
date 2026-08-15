@@ -40,6 +40,16 @@ abstract class ProximityEngine {
   /// Stop advertising + scanning. Safe to call when not running.
   Future<void> stopSession();
 
+  /// Go hidden (stop advertising, keep scanning) or visible again *without*
+  /// ending the session. No-op when idle — [startSession] reads the setting
+  /// itself.
+  ///
+  /// Advertising used to be considered un-restartable mid-session, so the
+  /// visibility switch was simply locked while discoverable and a tap did
+  /// nothing visible; the peripheral role can in fact be torn down and brought
+  /// back, which is what this does.
+  Future<void> setIncognito(bool value);
+
   /// Deliver a connect request to a peer currently in range.
   /// Returns true when the peer's device acknowledged the GATT write.
   Future<bool> sendRequest(String peerSub, ConnectRequestPayload payload);
@@ -83,6 +93,14 @@ class SessionConfig {
 
   /// Scan without advertising.
   final bool incognito;
+
+  SessionConfig copyWith({bool? incognito}) => SessionConfig(
+        duration: duration,
+        maxMeters: maxMeters,
+        mood: mood,
+        myCard: myCard,
+        incognito: incognito ?? this.incognito,
+      );
 }
 
 class NearbyPeer {

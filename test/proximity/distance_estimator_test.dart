@@ -15,8 +15,16 @@ void main() {
     expect(DistanceEstimator.estimate(-120, -59), 50.0);
   });
 
+  test('the default exponent is indoor (2.7), not free-space', () {
+    // Two phones a real 3 m apart in a room read ~5 m under n=2, which a tight
+    // distance budget then filtered out; n=2.7 keeps them on the radar.
+    final est = DistanceEstimator();
+    expect(est.update(-79, -59), closeTo(5.5, 0.05));
+  });
+
   test('EMA smooths spikes', () {
-    final est = DistanceEstimator(alpha: 0.3);
+    // Free-space exponent pinned here so the arithmetic below is exact.
+    final est = DistanceEstimator(alpha: 0.3, pathLossExponent: 2.0);
     final first = est.update(-59, -59); // 1 m
     expect(first, closeTo(1.0, 1e-9));
 
@@ -27,7 +35,7 @@ void main() {
   });
 
   test('reset forgets the EMA state', () {
-    final est = DistanceEstimator();
+    final est = DistanceEstimator(pathLossExponent: 2.0);
     est.update(-59, -59);
     est.reset();
     expect(est.meters, isNull);

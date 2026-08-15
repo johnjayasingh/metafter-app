@@ -21,7 +21,12 @@ abstract class ProfileRepository {
   /// Build the card broadcast to peers, honouring privacy settings
   /// (hide company/designation when configured) and attaching public keys +
   /// a downscaled photo thumbnail.
-  Future<ProfileCard> buildCard();
+  ///
+  /// [tinyPhoto] swaps the thumbnail for a much smaller one that fits through
+  /// a GATT read in a second or two — use it for the card served over BLE,
+  /// where the full-size thumbnail is too big to send and gets dropped
+  /// entirely (leaving peers rendering initials).
+  Future<ProfileCard> buildCard({bool tinyPhoto = false});
 
   /// Wipe on sign-out / account deletion.
   Future<void> clear();
@@ -102,7 +107,7 @@ abstract class SettingsRepository {
 
   ValueListenable<MoodRing> get mood;
   ValueListenable<Duration> get discoverableDuration; // default 4 h
-  ValueListenable<double> get distanceBudget; // meters, default 2
+  ValueListenable<double> get distanceBudget; // meters, default 5
   ValueListenable<bool> get use24hTime;
   ValueListenable<String> get language;
   ValueListenable<bool> get reduceMotion;

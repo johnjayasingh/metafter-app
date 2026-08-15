@@ -20,7 +20,7 @@ void main() {
   test('defaults match the contract', () {
     expect(repo.mood.value, MoodRing.networking);
     expect(repo.discoverableDuration.value, const Duration(hours: 4));
-    expect(repo.distanceBudget.value, 2.0);
+    expect(repo.distanceBudget.value, 5.0);
     expect(repo.use24hTime.value, isFalse); // 12h time
     expect(repo.language.value, 'English');
     expect(repo.reduceMotion.value, isFalse);
@@ -41,7 +41,7 @@ void main() {
   test('values persist across a reload (fresh repository, same db)', () async {
     await repo.setMood(MoodRing.friends);
     await repo.setDiscoverableDuration(const Duration(hours: 8));
-    await repo.setDistanceBudget(5.0);
+    await repo.setDistanceBudget(10.0);
     await repo.setUse24hTime(true);
     await repo.setLanguage('German');
     await repo.setReduceMotion(true);
@@ -63,7 +63,7 @@ void main() {
 
     expect(reloaded.mood.value, MoodRing.friends);
     expect(reloaded.discoverableDuration.value, const Duration(hours: 8));
-    expect(reloaded.distanceBudget.value, 5.0);
+    expect(reloaded.distanceBudget.value, 10.0);
     expect(reloaded.use24hTime.value, isTrue);
     expect(reloaded.language.value, 'German');
     expect(reloaded.reduceMotion.value, isTrue);

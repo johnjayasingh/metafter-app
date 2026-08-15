@@ -19,12 +19,21 @@ class ProfileRepositoryImpl implements ProfileRepository {
 
   final _profile = ValueNotifier<MyProfile?>(null);
 
-  /// Thumbnail cache: path it was generated from -> base64 PNG.
+  /// Thumbnail caches: path the thumbnail was generated from -> base64 PNG,
+  /// kept per size because the BLE card and the relay card want different ones.
   String? _thumbSourcePath;
   String? _thumbB64;
+  String? _tinyThumbSourcePath;
+  String? _tinyThumbB64;
 
   /// Target width of the broadcast photo thumbnail, in pixels.
   static const int thumbTargetWidth = 128;
+
+  /// Target width of the BLE card's photo. A 128px PNG is 15-60 KB, which is
+  /// why the BLE layer dropped it outright; at 40px the PNG lands in single-KB
+  /// territory and survives the chunked GATT read, so a peer's bubble shows a
+  /// face instead of initials.
+  static const int tinyThumbTargetWidth = 40;
 
   @override
   ValueListenable<MyProfile?> get profile => _profile;
@@ -70,7 +79,7 @@ class ProfileRepositoryImpl implements ProfileRepository {
   }
 
   @override
-  Future<ProfileCard> buildCard() async {
+  Future<ProfileCard> buildCard({bool tinyPhoto = false}) async {
     final p = _profile.value;
     if (p == null) {
       throw StateError('buildCard called before a profile was saved');
@@ -97,7 +106,7 @@ class ProfileRepositoryImpl implements ProfileRepository {
       company: showCompany ? p.company : '',
       intro: p.intro,
       verified: p.verified,
-      photoBase64: await _thumbnail(p.photoPath),
+      photoBase64: await _thumbnail(p.photoPath, tiny: tinyPhoto),
       ed25519Pub: crypto.isInitialized ? crypto.ed25519PubB64 : null,
       x25519Pub: crypto.isInitialized ? crypto.x25519PubB64 : null,
     );
@@ -108,22 +117,28 @@ class ProfileRepositoryImpl implements ProfileRepository {
     await _db.delete('my_profile');
     _thumbSourcePath = null;
     _thumbB64 = null;
+    _tinyThumbSourcePath = null;
+    _tinyThumbB64 = null;
     _profile.value = null;
   }
 
   /// Downscale the profile photo at [path] to a ~[thumbTargetWidth]px PNG and
   /// return it base64-encoded. Returns null (and the card falls back to
   /// initials) when the file is missing or undecodable. Cached per path.
-  Future<String?> _thumbnail(String? path) async {
+  Future<String?> _thumbnail(String? path, {bool tiny = false}) async {
     if (path == null || path.isEmpty) return null;
-    if (path == _thumbSourcePath) return _thumbB64;
+    if (tiny) {
+      if (path == _tinyThumbSourcePath) return _tinyThumbB64;
+    } else if (path == _thumbSourcePath) {
+      return _thumbB64;
+    }
     ui.Codec? codec;
     ui.Image? image;
     try {
       final bytes = await File(path).readAsBytes();
       codec = await ui.instantiateImageCodec(
         bytes,
-        targetWidth: thumbTargetWidth,
+        targetWidth: tiny ? tinyThumbTargetWidth : thumbTargetWidth,
       );
       final frame = await codec.getNextFrame();
       image = frame.image;
@@ -132,8 +147,13 @@ class ProfileRepositoryImpl implements ProfileRepository {
       final b64 = base64Encode(
         data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
       );
-      _thumbSourcePath = path;
-      _thumbB64 = b64;
+      if (tiny) {
+        _tinyThumbSourcePath = path;
+        _tinyThumbB64 = b64;
+      } else {
+        _thumbSourcePath = path;
+        _thumbB64 = b64;
+      }
       return b64;
     } catch (_) {
       // Missing/corrupt file — broadcast without a photo.

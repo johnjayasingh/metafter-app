@@ -78,6 +78,7 @@ class SessionConfig {
     required this.maxMeters,
     required this.mood,
     required this.myCard,
+    this.fullPhotoBase64,
     this.incognito = false,
   });
 
@@ -88,8 +89,14 @@ class SessionConfig {
   final MoodRing mood;
 
   /// Card served to peers that read our ProfileCard characteristic. Already
-  /// filtered by privacy settings by the caller.
+  /// filtered by privacy settings by the caller. Carries the *small* photo, so
+  /// the card arrives in a second or two.
   final ProfileCard myCard;
+
+  /// Full-size photo thumbnail, served from its own characteristic and fetched
+  /// by peers in the background once they already have the card. Null when the
+  /// user has no photo or is hiding it.
+  final String? fullPhotoBase64;
 
   /// Scan without advertising.
   final bool incognito;
@@ -99,6 +106,7 @@ class SessionConfig {
         maxMeters: maxMeters,
         mood: mood,
         myCard: myCard,
+        fullPhotoBase64: fullPhotoBase64,
         incognito: incognito ?? this.incognito,
       );
 }

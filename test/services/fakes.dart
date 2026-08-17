@@ -30,13 +30,16 @@ class FakeProfileRepository implements ProfileRepository {
   @override
   final ValueNotifier<MyProfile?> profile;
 
-  /// Records whether the caller asked for the BLE-sized photo.
-  bool tinyPhotoRequested = false;
+  /// One entry per buildCard call: true when the BLE-sized photo was asked
+  /// for. A session builds both sizes, so the order matters.
+  final List<bool> buildCardCalls = [];
 
   @override
   Future<ProfileCard> buildCard({bool tinyPhoto = false}) async {
-    tinyPhotoRequested = tinyPhoto;
-    return _myCard;
+    buildCardCalls.add(tinyPhoto);
+    return tinyPhoto
+        ? _myCard.copyWith(photoBase64: 'tiny-photo')
+        : _myCard.copyWith(photoBase64: 'full-photo');
   }
 
   @override
@@ -346,8 +349,11 @@ class FakeProximityEngine implements ProximityEngine {
   @override
   final ValueNotifier<bool> advertising = ValueNotifier<bool>(false);
 
+  SessionConfig? lastConfig;
+
   @override
   Future<void> startSession(SessionConfig config) async {
+    lastConfig = config;
     advertising.value = !config.incognito;
     isRunning = true;
   }

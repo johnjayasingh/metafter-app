@@ -60,6 +60,12 @@ class BleProximityEngine implements ProximityEngine {
   /// Frame — write, JSON `{senderSub, frame: base64}`.
   static const frameUuid = '4D455441-0005-4653-5445-524D45544146';
 
+  /// ProfilePhoto — read (length-prefixed, chunked), same 1-byte chunk-index
+  /// protocol as [profileCardUuid]. Carries the full-size photo thumbnail,
+  /// which is far too big to hold up the card read: peers fetch it in the
+  /// background *after* the card has already put a small face on the radar.
+  static const profilePhotoUuid = '4D455441-0006-4653-5445-524D45544146';
+
   /// Assumed calibrated RSSI at 1 m used to turn scan RSSI into meters. Because
   /// TX power is no longer advertised (service-UUID-only), this is a fixed
   /// reference rather than a per-device value: real TX power varies by ±6 dB,
@@ -85,6 +91,16 @@ class BleProximityEngine implements ProximityEngine {
   /// range.
   static const int _maxCardReadAttempts = 8;
   static const _cardReadRetryGap = Duration(seconds: 4);
+
+  /// Ceiling on the background photo fetch. Every 180-byte window costs a
+  /// write + read round trip, so 64 KB of base64 is already ~360 of them —
+  /// beyond that the radio time stops being worth the sharper face.
+  static const int _maxFullPhotoB64Bytes = 64 * 1024;
+
+  /// One background photo fetch at a time, and only two tries per peer: it is
+  /// a nicety, and it must never crowd out card reads, connect writes or chat
+  /// frames on the same radio.
+  static const int _maxPhotoReadAttempts = 2;
 
   // -- state ---------------------------------------------------------------
 
@@ -132,6 +148,11 @@ class BleProximityEngine implements ProximityEngine {
 
   int _cardReadsInFlight = 0;
   final List<String> _cardReadQueue = [];
+
+  /// Background full-photo fetches: at most one at a time, and only while the
+  /// card queue is empty (see [_pumpPhotoReads]).
+  bool _photoReadInFlight = false;
+  final List<String> _photoReadQueue = [];
 
   /// Reassembly buffers for inbound GATT writes, keyed by
   /// `centralUuid:charUuid`.
@@ -266,6 +287,8 @@ class BleProximityEngine implements ProximityEngine {
     _writeBuffers.clear();
     _readChunkIndex.clear();
     _cardReadQueue.clear();
+    _photoReadQueue.clear();
+    _photoReadInFlight = false;
     // NOTE: do not reset _cardReadsInFlight here — reads still in flight will
     // run their (generation-gated) whenComplete after this returns. The
     // counter is instead reset at the start of the next session.
@@ -560,6 +583,19 @@ class BleProximityEngine implements ProximityEngine {
           ],
           descriptors: const [],
         ),
+        // ProfilePhoto: same read + chunk-index-write shape as the card.
+        ble.GATTCharacteristic.mutable(
+          uuid: ble.UUID.fromString(profilePhotoUuid),
+          properties: const [
+            ble.GATTCharacteristicProperty.read,
+            ble.GATTCharacteristicProperty.write,
+          ],
+          permissions: const [
+            ble.GATTCharacteristicPermission.read,
+            ble.GATTCharacteristicPermission.write,
+          ],
+          descriptors: const [],
+        ),
         writable(connectRequestUuid),
         writable(connectResponseUuid),
         writable(frameUuid),
@@ -583,16 +619,22 @@ class BleProximityEngine implements ProximityEngine {
     if (peripheral == null) return;
     unawaited(() async {
       try {
-        if (e.characteristic.uuid != ble.UUID.fromString(profileCardUuid)) {
+        final charUuid = e.characteristic.uuid.toString().toUpperCase();
+        final isCard = charUuid == profileCardUuid.toUpperCase();
+        final isPhoto = charUuid == profilePhotoUuid.toUpperCase();
+        if (!isCard && !isPhoto) {
           await peripheral.respondReadRequestWithError(
             e.request,
             error: ble.GATTError.readNotPermitted,
           );
           return;
         }
-        final bytes = _servedCardBytes();
-        final base =
-            (_readChunkIndex[e.central.uuid.toString()] ?? 0) * _chunkSize;
+        final bytes = isCard ? _servedCardBytes() : _servedPhotoBytes();
+        // Keyed per characteristic: the card and the photo are walked with
+        // independent chunk indexes, and a shared key would let one read's
+        // cursor corrupt the other's.
+        final cursorKey = '${e.central.uuid}:$charUuid';
+        final base = (_readChunkIndex[cursorKey] ?? 0) * _chunkSize;
         final start = math.min(base + e.request.offset, bytes.length);
         // Serve at most one fallback chunk per read; platform long reads walk
         // the value with increasing offsets from the same base.
@@ -603,6 +645,23 @@ class BleProximityEngine implements ProximityEngine {
         );
       } catch (_) {}
     }());
+  }
+
+  /// The full-size photo served over GATT, length-prefixed like the card:
+  /// 4-byte big-endian length, then the base64 thumbnail. Empty when the user
+  /// has no photo — a zero length tells the reader to stop immediately and
+  /// keep the small photo it already has from the card.
+  Uint8List _servedPhotoBytes() {
+    final photo = _config?.fullPhotoBase64 ?? '';
+    final payload = utf8.encode(photo.length > _maxFullPhotoB64Bytes ? '' : photo);
+    final out = Uint8List(4 + payload.length);
+    final len = payload.length;
+    out[0] = (len >> 24) & 0xff;
+    out[1] = (len >> 16) & 0xff;
+    out[2] = (len >> 8) & 0xff;
+    out[3] = len & 0xff;
+    out.setRange(4, out.length, payload);
+    return out;
   }
 
   /// The ProfileCard value served over GATT: a 4-byte big-endian length header
@@ -633,10 +692,11 @@ class BleProximityEngine implements ProximityEngine {
         final charUuid = e.characteristic.uuid.toString().toUpperCase();
         final centralKey = e.central.uuid.toString();
 
-        // ProfileCard chunk-index write (chunked-read protocol).
-        if (charUuid == profileCardUuid.toUpperCase()) {
+        // Chunk-index write for either chunked read (card or photo).
+        if (charUuid == profileCardUuid.toUpperCase() ||
+            charUuid == profilePhotoUuid.toUpperCase()) {
           if (e.request.value.length == 1) {
-            _readChunkIndex[centralKey] = e.request.value[0];
+            _readChunkIndex['$centralKey:$charUuid'] = e.request.value[0];
           }
           await peripheral.respondWriteRequest(e.request);
           return;
@@ -829,8 +889,91 @@ class BleProximityEngine implements ProximityEngine {
         if (gen != _generation) return;
         _cardReadsInFlight--;
         peer.cardReadInFlight = false;
-        if (_running) _pumpCardReads(gen);
+        if (!_running) return;
+        _pumpCardReads(gen);
+        // Card work has drained — now the photos may have the radio.
+        _pumpPhotoReads(gen);
       }));
+    }
+  }
+
+  /// Queue a background full-photo fetch for a peer whose card has landed.
+  void _enqueuePhotoRead(String eid, int gen) {
+    final peer = _peers[eid];
+    if (peer == null ||
+        peer.photoReadInFlight ||
+        peer.hasFullPhoto ||
+        peer.photoReadAttempts >= _maxPhotoReadAttempts ||
+        _photoReadQueue.contains(eid)) {
+      return;
+    }
+    _photoReadQueue.add(eid);
+    _pumpPhotoReads(gen);
+  }
+
+  /// Photo fetches run one at a time and only while nothing more important is
+  /// using the radio — a sharper avatar must never delay a card read (which
+  /// gates tapping a peer at all) or a connect write.
+  void _pumpPhotoReads(int gen) {
+    if (!_running || gen != _generation) return;
+    if (_photoReadInFlight || _photoReadQueue.isEmpty) return;
+    if (_cardReadsInFlight > 0 || _cardReadQueue.isNotEmpty) return;
+
+    final eid = _photoReadQueue.removeAt(0);
+    final peer = _peers[eid];
+    if (peer == null) return _pumpPhotoReads(gen);
+    _photoReadInFlight = true;
+    peer.photoReadInFlight = true;
+    unawaited(_readPhoto(peer, gen).whenComplete(() {
+      peer.photoReadInFlight = false;
+      if (gen != _generation) return;
+      _photoReadInFlight = false;
+      if (_running) _pumpPhotoReads(gen);
+    }));
+  }
+
+  /// Reads the peer's full-size photo and swaps it into the card already on
+  /// the radar. Failure is silent — the small photo from the card stays.
+  Future<void> _readPhoto(_BlePeer peer, int gen) async {
+    peer.photoReadAttempts++;
+    try {
+      final chr = await _connectAndFind(peer.device, profilePhotoUuid);
+      // Older builds have no photo characteristic at all; not an error.
+      if (chr == null) {
+        peer.photoReadAttempts = _maxPhotoReadAttempts;
+        return;
+      }
+
+      final payload = await _chunkedRead(chr);
+      // Zero-length = the peer has no photo to serve. Don't ask again.
+      if (payload == null || payload.isEmpty) {
+        peer.photoReadAttempts = _maxPhotoReadAttempts;
+        return;
+      }
+
+      final b64 = utf8.decode(payload);
+      // Decode once here rather than letting a corrupt payload reach the
+      // widget tree, where it would throw on every rebuild.
+      try {
+        base64Decode(b64);
+      } catch (_) {
+        return;
+      }
+
+      final card = peer.card;
+      if (card == null) return;
+      final updated = card.copyWith(photoBase64: b64);
+      peer.card = updated;
+      peer.hasFullPhoto = true;
+      _cardByEid[peer.eid] = updated;
+      debugPrint('BLE: full photo for ${peer.eid} (${b64.length}B)');
+      if (_running && gen == _generation) _emitNearby();
+    } catch (_) {
+      // connect/read failed — one more attempt, then leave the small photo.
+    } finally {
+      try {
+        await peer.device.disconnect();
+      } catch (_) {}
     }
   }
 
@@ -841,45 +984,21 @@ class BleProximityEngine implements ProximityEngine {
       final chr = await _connectAndFind(peer.device, profileCardUuid);
       if (chr == null) return;
 
-      // Reset the server-side chunk index in case a previous chunked read by
-      // this central left it non-zero (best-effort — plain read still works
-      // against servers that ignore the write).
-      try {
-        await chr.write(const [0], withoutResponse: false);
-      } catch (_) {}
-
-      final buf = <int>[...await chr.read()];
-      int? total = _framedTotal(buf);
-
-      // Length-prefixed chunked read: write the next chunk index, read the
-      // served window from that offset, append, until the declared length is
-      // satisfied. The 1-byte chunk index caps the walk at 255 windows, which
-      // is far more than a photo-stripped card ever needs.
-      var chunk = 1;
-      while ((total == null || buf.length < total) && chunk <= 255) {
-        try {
-          await chr.write([chunk], withoutResponse: false);
-        } catch (_) {
-          break;
-        }
-        final part = await chr.read();
-        if (part.isEmpty) break;
-        buf.addAll(part);
-        total ??= _framedTotal(buf);
-        chunk++;
-      }
-
-      ProfileCard? card;
-      if (total != null && buf.length >= total) {
-        card = _tryDecodeCard(buf.sublist(4, total));
-      }
+      final payload = await _chunkedRead(chr);
+      final card =
+          payload == null || payload.isEmpty ? null : _tryDecodeCard(payload);
 
       if (card != null) {
         peer.card = card;
         peer.verified = card.verified;
         _cardByEid[peer.eid] = card;
         if (card.sub.isNotEmpty) _subToEid[card.sub] = peer.eid;
-        if (_running && gen == _generation) _emitNearby();
+        if (_running && gen == _generation) {
+          _emitNearby();
+          // The face on the radar is a 40px thumbnail; fetch the full-size one
+          // behind it now that the peer is already on screen.
+          _enqueuePhotoRead(peer.eid, gen);
+        }
       }
     } catch (_) {
       // connect/read failed — the scan handler retries once (attempts ≤ 1).
@@ -888,6 +1007,40 @@ class BleProximityEngine implements ProximityEngine {
         await peer.device.disconnect();
       } catch (_) {}
     }
+  }
+
+  /// Walks one length-prefixed chunked-read characteristic and returns its
+  /// payload (header stripped), or null when the value never completed.
+  ///
+  /// The central writes chunk index `i`, reads the window the server serves
+  /// from `i * _chunkSize`, appends, and repeats until the declared length is
+  /// satisfied. The 1-byte index caps the walk at 255 windows (~45 KB).
+  Future<List<int>?> _chunkedRead(fbp.BluetoothCharacteristic chr) async {
+    // Reset the server-side chunk index in case a previous chunked read by
+    // this central left it non-zero (best-effort — a plain read still works
+    // against servers that ignore the write).
+    try {
+      await chr.write(const [0], withoutResponse: false);
+    } catch (_) {}
+
+    final buf = <int>[...await chr.read()];
+    int? total = _framedTotal(buf);
+
+    var chunk = 1;
+    while ((total == null || buf.length < total) && chunk <= 255) {
+      try {
+        await chr.write([chunk], withoutResponse: false);
+      } catch (_) {
+        break;
+      }
+      final part = await chr.read();
+      if (part.isEmpty) break;
+      buf.addAll(part);
+      total ??= _framedTotal(buf);
+      chunk++;
+    }
+    if (total == null || buf.length < total) return null;
+    return buf.sublist(4, total);
   }
 
   /// Total framed length (4-byte header + declared payload) once the header has
@@ -1057,6 +1210,12 @@ class _BlePeer {
   ProfileCard? card;
   bool cardReadInFlight = false;
   int cardReadAttempts = 0;
+
+  /// Background full-size photo fetch, which runs after the card has already
+  /// put the small photo on screen.
+  bool photoReadInFlight = false;
+  int photoReadAttempts = 0;
+  bool hasFullPhoto = false;
 
   /// Sighting time of the last card-read attempt, so retries are paced instead
   /// of firing on every advertisement.

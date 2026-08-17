@@ -77,14 +77,18 @@ class SessionServiceImpl implements SessionService {
     final duration = _settings.discoverableDuration.value;
     final incognito = _settings.incognitoScan.value;
     try {
-      // tinyPhoto: this card is served over GATT, where the full-size
-      // thumbnail does not fit and would be dropped — peers would see initials.
+      // Two photo sizes on purpose: the card is served over GATT and must
+      // stay small enough to arrive in a second or two (peers would otherwise
+      // sit as initials), while the full-size thumbnail is served separately
+      // and fetched in the background once the small one is already on screen.
       final card = await _profile.buildCard(tinyPhoto: true);
+      final full = await _profile.buildCard();
       await _engine.startSession(SessionConfig(
         duration: duration,
         maxMeters: _settings.distanceBudget.value,
         mood: _settings.mood.value,
         myCard: card,
+        fullPhotoBase64: full.photoBase64,
         incognito: incognito,
       ));
     } catch (e) {

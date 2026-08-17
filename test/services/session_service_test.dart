@@ -61,11 +61,16 @@ void main() {
     expect((session.state.value as SessionActive).incognito, isFalse);
   });
 
-  test('the BLE card is built with the small photo', () async {
+  test('the session serves a small photo on the card and a full one apart',
+      () async {
     expect(await session.start(), isNull);
-    expect(profile.tinyPhotoRequested, isTrue,
-        reason: 'a full-size thumbnail is dropped by the BLE layer, so peers '
-            'would render initials instead of a face');
+
+    // Small on the card so it arrives with the card (a full-size thumbnail is
+    // dropped by the BLE layer and peers render initials); full-size served
+    // separately for the background fetch that replaces it.
+    expect(profile.buildCardCalls, [true, false]);
+    expect(engine.lastConfig?.myCard.photoBase64, 'tiny-photo');
+    expect(engine.lastConfig?.fullPhotoBase64, 'full-photo');
   });
 
   test('ending the session stops driving the engine', () async {

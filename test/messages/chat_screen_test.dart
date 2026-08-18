@@ -5,6 +5,7 @@ import 'package:metafter/features/home/presentation/pages/chat_screen.dart';
 
 import '../services/fakes.dart' show card;
 import 'messaging_fakes.dart';
+import 'package:metafter/l10n/app_localizations.dart';
 
 void main() {
   const peerSub = 'peer-luna';
@@ -35,7 +36,10 @@ void main() {
 
   Future<void> pumpChat(WidgetTester tester) async {
     await tester.pumpWidget(
-        const MaterialApp(home: ChatScreen(peerSub: peerSub)));
+        MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: ChatScreen(peerSub: peerSub)));
     await tester.pump(); // initial stream emissions + card resolution
     await tester.pump();
   }

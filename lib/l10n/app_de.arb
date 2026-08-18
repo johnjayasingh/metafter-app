@@ -1,0 +1,43 @@
+{
+  "@@locale": "de",
+  "tabDiscover": "Entdecken",
+  "tabHome": "Start",
+  "tabMeet": "Treffen",
+  "tabMessages": "Nachrichten",
+  "youAreDiscoverable": "Du bist sichtbar",
+  "youAreNotDiscoverable": "Du bist nicht sichtbar",
+  "discoverableSub": "Leute in der Nähe können dich sehen — tippe, um sie zu treffen",
+  "incognitoSub": "Inkognito ist an — andere sehen dich nicht",
+  "notDiscoverableSub": "Tippe, um Leute in der Nähe zu treffen",
+  "letsGo": "Los geht’s!",
+  "endSession": "Sitzung beenden",
+  "discoverableForNext": "Sichtbar für die nächsten",
+  "setDistance": "Entfernung festlegen",
+  "timeRemaining": "Verbleibende Zeit: {time}",
+  "@timeRemaining": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "incognitoMode": "Du bist im Inkognito-Modus",
+  "connect": "Verbinden",
+  "requested": "Angefragt",
+  "connected": "Verbunden",
+  "message": "Nachricht",
+  "unblock": "Entsperren",
+  "blockList": "Blockierliste",
+  "settingsLanguage": "Sprache",
+  "settingsTimeFormat": "Zeitformat",
+  "settingsAccessibility": "Barrierefreiheit",
+  "settingsPrivacy": "Datenschutz & Sicherheit",
+  "settingsDiscoverableTime": "Sichtbarkeitsdauer",
+  "settingsProximity": "Näherungsdistanz",
+  "settingsMood": "Stimmungsring",
+  "settingsShare": "Profil teilen",
+  "settingsVerification": "Identitätsprüfung",
+  "logOut": "Abmelden",
+  "getPro": "MetAfter Pro holen",
+  "seeProfile": "Profil ansehen"
+}

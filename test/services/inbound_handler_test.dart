@@ -29,6 +29,37 @@ void main() {
     );
   });
 
+  group('block list', () {
+    test('requests and messages from a blocked sub are dropped', () async {
+      final blocks = FakeBlockRepository();
+      await blocks.block(card('mallory', name: 'Mallory'));
+      final h = InboundHandler(
+        requests: requests,
+        connections: connections,
+        messages: messages,
+        blocks: blocks,
+      );
+
+      await h.handleRequest(ConnectRequestPayload(
+        requestId: 'r-block',
+        senderCard: card('mallory', name: 'Mallory'),
+      ));
+      expect(requests.rows, isEmpty,
+          reason: 'a blocked sender must not create a request row');
+
+      // Even an existing connection goes silent once blocked.
+      await connections.upsert(Connection(
+        peerSub: 'mallory',
+        card: card('mallory'),
+        connectedAt: DateTime(2026),
+      ));
+      await h.handleMessage(
+          from: 'mallory', messageId: 'm-block', body: 'hi',
+          sentAt: DateTime.now());
+      expect(messages.rows, isEmpty);
+    });
+  });
+
   group('handleRequest', () {
     test('stores an incoming pending request', () async {
       await handler.handleRequest(

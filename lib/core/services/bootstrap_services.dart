@@ -13,6 +13,7 @@ import '../crypto/crypto_service.dart';
 // constructor differs at integration time, this file is the only place to
 // reconcile.
 import '../db/app_database.dart';
+import '../db/block_repository_impl.dart';
 import '../db/connection_repository_impl.dart';
 import '../db/encounter_repository_impl.dart';
 import '../db/message_repository_impl.dart';
@@ -33,6 +34,8 @@ import 'envelope_router.dart';
 import 'inbound_handler.dart';
 import 'message_service_impl.dart';
 import 'session_service_impl.dart';
+import 'purchase_service.dart';
+import 'call_service.dart';
 
 EnvelopeRouter? _router;
 MessageServiceImpl? _messaging;
@@ -71,8 +74,10 @@ Future<void> initAppServices({ValueListenable<bool>? simulated}) async {
   // (finding [13]).
   final messages = MessageRepositoryImpl(db, settings);
   final seen = SqliteSeenMessageLedger(db);
+  final blocks = BlockRepositoryImpl(db);
   await settings.load();
   await profile.load();
+  await blocks.load();
 
   // Retained for wipeLocalData() (finding [10]).
   _db = db;
@@ -105,6 +110,7 @@ Future<void> initAppServices({ValueListenable<bool>? simulated}) async {
     requests: requests,
     connections: connections,
     messages: messages,
+    blocks: blocks,
     sendReceipt: messaging.sendReceipt,
     seen: seen,
   );
@@ -118,6 +124,7 @@ Future<void> initAppServices({ValueListenable<bool>? simulated}) async {
     profile: profile,
     encounters: encounters,
     settings: settings,
+    blocks: blocks,
     inbound: inbound,
     router: router,
   );
@@ -132,6 +139,15 @@ Future<void> initAppServices({ValueListenable<bool>? simulated}) async {
     messages: messages,
   );
 
+  final calls = CallService(
+    transport: transport,
+    connections: connections,
+    profile: profile,
+    settings: settings,
+  );
+  // Route verified call.signal envelopes into the call engine.
+  router.onCallSignal = (from, plain) => unawaited(calls.handleSignal(from, plain));
+
   AppServices.install(
     AppServices(
       profile: profile,
@@ -140,16 +156,24 @@ Future<void> initAppServices({ValueListenable<bool>? simulated}) async {
       connections: connections,
       messages: messages,
       settings: settings,
+      blocks: blocks,
       engine: engine,
       transport: transport,
       session: session,
       connection: connection,
       messaging: messaging,
+      calls: calls,
     ),
   );
 
   _router = router..start();
   _messaging = messaging..start();
+
+  // Store billing (Pro). Best-effort: with no store products configured yet
+  // this simply leaves purchases unavailable.
+  unawaited(PurchaseService.instance
+      .init(settings)
+      .catchError((Object e) => debugPrint('Purchase init failed: $e')));
 
   // 5. Housekeeping + transport.
   unawaited(

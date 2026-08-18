@@ -5,6 +5,7 @@ import 'package:metafter/features/home/presentation/pages/profile_settings_scree
 
 import '../services/fakes.dart';
 import 'settings_test_utils.dart';
+import 'package:metafter/l10n/app_localizations.dart';
 
 void main() {
   late FakeSettingsRepository settings;
@@ -14,7 +15,10 @@ void main() {
     tester.view.physicalSize = const Size(800, 1500);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: ProfileSettingsScreen()));
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: ProfileSettingsScreen()));
     await tester.pumpAndSettle();
   }
 

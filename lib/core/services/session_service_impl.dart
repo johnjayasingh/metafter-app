@@ -21,6 +21,7 @@ class SessionServiceImpl implements SessionService {
     required ProfileRepository profile,
     required EncounterRepository encounters,
     required SettingsRepository settings,
+    BlockRepository? blocks,
     required InboundHandler inbound,
     required EnvelopeRouter router,
     DateTime Function()? now,
@@ -28,6 +29,7 @@ class SessionServiceImpl implements SessionService {
         _profile = profile,
         _encounters = encounters,
         _settings = settings,
+        _blocks = blocks,
         _inbound = inbound,
         _router = router,
         _now = now ?? DateTime.now {
@@ -43,6 +45,7 @@ class SessionServiceImpl implements SessionService {
   final ProfileRepository _profile;
   final EncounterRepository _encounters;
   final SettingsRepository _settings;
+  final BlockRepository? _blocks;
   final InboundHandler _inbound;
   final EnvelopeRouter _router;
   final DateTime Function() _now;
@@ -198,6 +201,14 @@ class SessionServiceImpl implements SessionService {
   }
 
   void _onNearby(List<NearbyPeer> peers) {
+    // Blocked peers never reach the radar (or the crossed-paths ledger).
+    final blocked = _blocks?.blockedSubs.value;
+    if (blocked != null && blocked.isNotEmpty) {
+      peers = [
+        for (final p in peers)
+          if (!blocked.contains(p.card?.sub)) p,
+      ];
+    }
     _lastNearby = peers;
     if (!_nearbyCtrl.isClosed) _nearbyCtrl.add(peers);
 

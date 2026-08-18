@@ -7,6 +7,7 @@ import 'package:metafter/core/proximity/proximity_engine.dart';
 import 'package:metafter/core/repositories/repositories.dart';
 import 'package:metafter/core/transport/envelope.dart';
 import 'package:metafter/core/transport/transport_client.dart';
+import 'package:metafter/core/services/call_service.dart';
 
 /// Hand-rolled in-memory fakes for the service-layer tests. They implement
 /// the repository/engine/transport CONTRACTS only — no dependency on the
@@ -258,6 +259,50 @@ class FakeMessageRepository implements MessageRepository {
         ),
     ]);
   }
+}
+
+/// Real CallService over fakes — safe in tests as long as no call is placed
+/// (renderers only touch platform channels in initialize()).
+CallService buildFakeCallService({
+  TransportClient? transport,
+  ConnectionRepository? connections,
+  ProfileRepository? profile,
+  SettingsRepository? settings,
+}) =>
+    CallService(
+      transport: transport ?? FakeTransportClient(),
+      connections: connections ?? FakeConnectionRepository(),
+      profile: profile ?? FakeProfileRepository(),
+      settings: settings ?? FakeSettingsRepository(),
+    );
+
+class FakeBlockRepository implements BlockRepository {
+  final ValueNotifier<Set<String>> _subs = ValueNotifier(const {});
+  final Map<String, ProfileCard> cards = {};
+
+  @override
+  ValueListenable<Set<String>> get blockedSubs => _subs;
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> block(ProfileCard card) async {
+    cards[card.sub] = card;
+    _subs.value = {..._subs.value, card.sub};
+  }
+
+  @override
+  Future<void> unblock(String peerSub) async {
+    cards.remove(peerSub);
+    _subs.value = {..._subs.value}..remove(peerSub);
+  }
+
+  @override
+  Stream<List<BlockedPeer>> watchAll() => Stream.value([
+        for (final c in cards.values)
+          BlockedPeer(card: c, blockedAt: DateTime(2026)),
+      ]);
 }
 
 class FakeSettingsRepository implements SettingsRepository {

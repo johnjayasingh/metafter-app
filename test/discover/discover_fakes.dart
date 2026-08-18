@@ -7,6 +7,7 @@ import 'package:metafter/core/repositories/repositories.dart';
 import 'package:metafter/core/services/app_services.dart';
 import 'package:metafter/core/services/services.dart';
 import 'package:metafter/core/transport/transport_client.dart';
+import '../services/fakes.dart' show FakeBlockRepository, buildFakeCallService;
 
 /// Small self-contained fakes for the Discover-module widget tests
 /// (independent from test/services/fakes.dart, which must not change).
@@ -299,11 +300,13 @@ class StubMessageService implements MessageService {
     connections: StubConnectionRepository(),
     messages: StubMessageRepository(),
     settings: settings,
+    blocks: FakeBlockRepository(),
     engine: engine,
     transport: StubTransportClient(),
     session: StubSessionService(),
     connection: connection,
     messaging: StubMessageService(),
+    calls: buildFakeCallService(),
   ));
 
   return (

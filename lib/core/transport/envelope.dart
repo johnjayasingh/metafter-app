@@ -82,4 +82,8 @@ abstract final class EnvelopeKind {
 
   /// {from, sig} — peer removed the connection; wipe keys, mark thread.
   static const disconnect = 'disconnect';
+
+  /// WebRTC call signalling: `{from, callId, signal: offer|answer|ice|end|
+  /// reject, sdp?, candidate?, video?}` — E2E sealed like everything else.
+  static const callSignal = 'call.signal';
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:metafter/features/home/presentation/pages/pricing_screen.dart';
+import 'package:metafter/l10n/app_localizations.dart';
 
 void main() {
   Future<void> pump(WidgetTester tester) async {
@@ -8,7 +9,10 @@ void main() {
     tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: PricingScreen()));
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: PricingScreen()));
     await tester.pumpAndSettle();
   }
 
@@ -57,12 +61,24 @@ void main() {
     expect(find.text('Billed annually.'), findsNWidgets(2));
   });
 
-  testWidgets('CTA reports purchases coming soon', (tester) async {
+  testWidgets('CTA falls back gracefully when the store has no products',
+      (tester) async {
     await pump(tester);
 
+    // Under test there is no store: buy() returns false and the screen says
+    // purchases aren't live rather than crashing or silently ignoring the tap.
     await tester.tap(find.text('Get Started').first);
-    await tester.pump();
+    await tester.pumpAndSettle();
 
-    expect(find.text('Purchases are coming soon.'), findsOneWidget);
+    expect(
+      find.text('Purchases aren’t available yet on this build — coming soon.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('restore purchases affordance exists', (tester) async {
+    await pump(tester);
+    await tester.scrollUntilVisible(find.text('Restore purchases'), 200);
+    expect(find.text('Restore purchases'), findsOneWidget);
   });
 }

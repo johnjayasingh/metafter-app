@@ -1,0 +1,43 @@
+{
+  "@@locale": "en",
+  "tabDiscover": "Discover",
+  "tabHome": "Home",
+  "tabMeet": "Meet",
+  "tabMessages": "Messages",
+  "youAreDiscoverable": "You are discoverable",
+  "youAreNotDiscoverable": "You are not discoverable",
+  "discoverableSub": "People nearby can see you — tap to meet them",
+  "incognitoSub": "Incognito is on — others can't see you",
+  "notDiscoverableSub": "Tap to connect with people nearby",
+  "letsGo": "Let’s Go!",
+  "endSession": "End Session",
+  "discoverableForNext": "Discoverable for the next",
+  "setDistance": "Set Distance",
+  "timeRemaining": "Time Remaining: {time}",
+  "@timeRemaining": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "incognitoMode": "You are in incognito mode",
+  "connect": "Connect",
+  "requested": "Requested",
+  "connected": "Connected",
+  "message": "Message",
+  "unblock": "Unblock",
+  "blockList": "Block List",
+  "settingsLanguage": "Language",
+  "settingsTimeFormat": "Time Format",
+  "settingsAccessibility": "Accessibility",
+  "settingsPrivacy": "Privacy & Security",
+  "settingsDiscoverableTime": "Discoverable Time",
+  "settingsProximity": "Proximity Distance",
+  "settingsMood": "Set Mood Ring",
+  "settingsShare": "Share Profile",
+  "settingsVerification": "Identity Verification",
+  "logOut": "Log Out",
+  "getPro": "Get MetAfter Pro",
+  "seeProfile": "See Profile"
+}

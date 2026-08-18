@@ -262,6 +262,14 @@ class Encounter {
       );
 }
 
+/// One Block List entry.
+class BlockedPeer {
+  const BlockedPeer({required this.card, required this.blockedAt});
+
+  final ProfileCard card;
+  final DateTime blockedAt;
+}
+
 // ---------------------------------------------------------------------------
 // Connection requests & connections
 // ---------------------------------------------------------------------------

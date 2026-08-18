@@ -4,6 +4,7 @@ import 'package:metafter/core/domain/models.dart';
 import 'package:metafter/features/home/presentation/pages/connect_requests_screen.dart';
 
 import 'discover_fakes.dart';
+import 'package:metafter/l10n/app_localizations.dart';
 
 void main() {
   ConnectionRequest incoming(String id, String name) => ConnectionRequest(
@@ -25,7 +26,10 @@ void main() {
     fakes.requests.rows[request.id] = request;
 
     await tester.pumpWidget(
-      const MaterialApp(home: ConnectRequestsScreen()),
+      MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: ConnectRequestsScreen()),
     );
     await tester.pump(); // watchIncomingPending emits its first value
 
@@ -52,7 +56,10 @@ void main() {
     fakes.requests.rows[request.id] = request;
 
     await tester.pumpWidget(
-      const MaterialApp(home: ConnectRequestsScreen()),
+      MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: ConnectRequestsScreen()),
     );
     await tester.pump();
 

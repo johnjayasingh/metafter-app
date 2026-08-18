@@ -5,6 +5,7 @@ import 'package:metafter/features/home/presentation/pages/all_messages_screen.da
 
 import '../services/fakes.dart' show card;
 import 'messaging_fakes.dart';
+import 'package:metafter/l10n/app_localizations.dart';
 
 void main() {
   late MessagingHarness harness;
@@ -32,7 +33,10 @@ void main() {
 
   Future<void> pumpScreen(WidgetTester tester) async {
     await tester
-        .pumpWidget(const MaterialApp(home: AllMessagesScreen()));
+        .pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: AllMessagesScreen()));
     await tester.pump(); // flush the initial stream emission
   }
 

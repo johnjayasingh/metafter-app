@@ -59,6 +59,10 @@ class EnvelopeRouter {
     );
   }
 
+  /// WebRTC signalling sink (offer/answer/ICE/end) — wired by CallService.
+  /// Only fires for verified, connected peers.
+  void Function(String from, Map<String, dynamic> plain)? onCallSignal;
+
   Future<void> dispose() async {
     await _sub?.cancel();
     _sub = null;
@@ -123,6 +127,9 @@ class EnvelopeRouter {
         case EnvelopeKind.disconnect:
           if (!await _verifiedAgainstConnection(from, plain)) return;
           await _handler.handleDisconnect(from);
+        case EnvelopeKind.callSignal:
+          if (!await _verifiedAgainstConnection(from, plain)) return;
+          onCallSignal?.call(from, plain);
         default:
           debugPrint('EnvelopeRouter: unknown kind "${envelope.kind}"');
       }

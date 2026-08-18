@@ -97,17 +97,42 @@ class CognitoAuthService {
     }
   }
 
+  /// Registers an email-channel account (DESIGN_SPEC §3.3 — one contact
+  /// channel is enough). The email itself is the Cognito username; with no
+  /// phone attribute on the account, the backend's createAuthChallenge
+  /// delivers the OTP via SES email instead of SMS.
+  Future<void> signUpWithEmail(String email) async {
+    final norm = email.trim().toLowerCase();
+    try {
+      await _userPool.signUp(
+        norm,
+        _randomPassword(),
+        userAttributes: [AttributeArg(name: 'email', value: norm)],
+      );
+    } on CognitoClientException catch (e) {
+      if (e.code == 'UsernameExistsException') return;
+      rethrow;
+    }
+  }
+
+  /// Begins CUSTOM_AUTH for an email-channel account; the backend emails the
+  /// OTP. Returns once the challenge has been issued.
+  Future<void> startSignInWithEmail(String email) =>
+      _startSignInUsername(email.trim().toLowerCase());
+
   /// Begins CUSTOM_AUTH; the backend createAuthChallenge Lambda sends the SMS
   /// OTP. Returns once the challenge has been issued.
-  Future<void> startSignIn(String e164) async {
-    final user = CognitoUser(_usernameFor(e164), _userPool);
+  Future<void> startSignIn(String e164) => _startSignInUsername(_usernameFor(e164));
+
+  Future<void> _startSignInUsername(String username) async {
+    final user = CognitoUser(username, _userPool);
     _pendingUser = user;
     try {
       final session = await user.initiateAuth(AuthenticationDetails(authParameters: []));
       // CUSTOM_AUTH should always present a challenge; a direct session here
       // is unexpected but means we're already authed.
       if (session != null) {
-        await _persistSession(session, e164);
+        await _persistSession(session, null);
         _pendingUser = null;
       }
     } on CognitoUserCustomChallengeException {

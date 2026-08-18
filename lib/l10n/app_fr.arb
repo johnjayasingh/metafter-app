@@ -1,0 +1,43 @@
+{
+  "@@locale": "fr",
+  "tabDiscover": "Découvrir",
+  "tabHome": "Accueil",
+  "tabMeet": "Rencontrer",
+  "tabMessages": "Messages",
+  "youAreDiscoverable": "Vous êtes visible",
+  "youAreNotDiscoverable": "Vous n'êtes pas visible",
+  "discoverableSub": "Les personnes à proximité peuvent vous voir — touchez pour les rencontrer",
+  "incognitoSub": "Mode incognito activé — les autres ne vous voient pas",
+  "notDiscoverableSub": "Touchez pour rencontrer des personnes à proximité",
+  "letsGo": "C’est parti !",
+  "endSession": "Terminer la session",
+  "discoverableForNext": "Visible pendant les prochaines",
+  "setDistance": "Définir la distance",
+  "timeRemaining": "Temps restant : {time}",
+  "@timeRemaining": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "incognitoMode": "Vous êtes en mode incognito",
+  "connect": "Se connecter",
+  "requested": "Demandé",
+  "connected": "Connecté",
+  "message": "Message",
+  "unblock": "Débloquer",
+  "blockList": "Liste de blocage",
+  "settingsLanguage": "Langue",
+  "settingsTimeFormat": "Format de l'heure",
+  "settingsAccessibility": "Accessibilité",
+  "settingsPrivacy": "Confidentialité et sécurité",
+  "settingsDiscoverableTime": "Durée de visibilité",
+  "settingsProximity": "Distance de proximité",
+  "settingsMood": "Anneau d'humeur",
+  "settingsShare": "Partager le profil",
+  "settingsVerification": "Vérification d'identité",
+  "logOut": "Se déconnecter",
+  "getPro": "Obtenir MetAfter Pro",
+  "seeProfile": "Voir le profil"
+}

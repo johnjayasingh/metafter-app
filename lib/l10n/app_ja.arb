@@ -1,0 +1,43 @@
+{
+  "@@locale": "ja",
+  "tabDiscover": "発見",
+  "tabHome": "ホーム",
+  "tabMeet": "出会う",
+  "tabMessages": "メッセージ",
+  "youAreDiscoverable": "あなたは見つけられます",
+  "youAreNotDiscoverable": "あなたは見つけられません",
+  "discoverableSub": "近くの人があなたを見つけられます — タップして出会いましょう",
+  "incognitoSub": "シークレットモード中 — 他の人には見えません",
+  "notDiscoverableSub": "タップして近くの人とつながる",
+  "letsGo": "はじめる！",
+  "endSession": "セッション終了",
+  "discoverableForNext": "見つけられる時間",
+  "setDistance": "距離を設定",
+  "timeRemaining": "残り時間: {time}",
+  "@timeRemaining": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "incognitoMode": "シークレットモード中です",
+  "connect": "つながる",
+  "requested": "申請済み",
+  "connected": "つながり済み",
+  "message": "メッセージ",
+  "unblock": "ブロック解除",
+  "blockList": "ブロックリスト",
+  "settingsLanguage": "言語",
+  "settingsTimeFormat": "時刻表示",
+  "settingsAccessibility": "アクセシビリティ",
+  "settingsPrivacy": "プライバシーとセキュリティ",
+  "settingsDiscoverableTime": "公開時間",
+  "settingsProximity": "近接距離",
+  "settingsMood": "ムードリング",
+  "settingsShare": "プロフィールを共有",
+  "settingsVerification": "本人確認",
+  "logOut": "ログアウト",
+  "getPro": "MetAfter Proを入手",
+  "seeProfile": "プロフィールを見る"
+}

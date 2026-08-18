@@ -94,11 +94,13 @@ class FakeMessageService implements MessageService {
     connections: FakeConnectionRepository(),
     messages: FakeMessageRepository(),
     settings: settings,
+    blocks: FakeBlockRepository(),
     engine: FakeProximityEngine(),
     transport: FakeTransportClient(),
     session: FakeSessionService(),
     connection: FakeConnectionService(),
     messaging: FakeMessageService(),
+    calls: buildFakeCallService(),
   ));
   return (settings: settings, profile: profile);
 }

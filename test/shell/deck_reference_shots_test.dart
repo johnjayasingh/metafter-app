@@ -12,6 +12,7 @@ import 'package:metafter/features/home/presentation/pages/home_shell.dart';
 
 import '../services/fakes.dart';
 import 'shell_fakes.dart';
+import 'package:metafter/l10n/app_localizations.dart';
 
 /// Renders the Home-shell card deck at the settled and mid-drag positions
 /// that correspond to the reference frames extracted from MetAfterDemo.mov
@@ -152,11 +153,13 @@ void main() {
       connections: FakeConnectionRepository(),
       messages: messages,
       settings: FakeSettingsRepository(),
+    blocks: FakeBlockRepository(),
       engine: FakeProximityEngine(),
       transport: FakeTransportClient(),
       session: FakeSessionService(),
       connection: FakeConnectionService(),
       messaging: FakeMessageService(),
+      calls: buildFakeCallService(),
     ));
 
     // Plain ThemeData (not AppTheme.lightTheme): the shell screens style
@@ -165,6 +168,8 @@ void main() {
     // registered 'InstrumentSans' directly.
     await tester.pumpWidget(MaterialApp(
       debugShowCheckedModeBanner: false,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData(fontFamily: 'InstrumentSans'),
       home: const HomeShell(),
     ));

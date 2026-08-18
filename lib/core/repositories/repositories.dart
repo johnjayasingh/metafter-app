@@ -85,6 +85,21 @@ abstract class RequestRepository {
   Future<int> countOutgoingWithNote();
 }
 
+/// Block List (DESIGN_SPEC §11.2). Local-first: blocking silently drops the
+/// peer's requests/messages and hides them from the radar and Discover — the
+/// blocked person is never notified.
+abstract class BlockRepository {
+  Stream<List<BlockedPeer>> watchAll();
+
+  /// Live set of blocked subs, cheap enough to consult on every inbound
+  /// event and radar emission.
+  ValueListenable<Set<String>> get blockedSubs;
+
+  Future<void> block(ProfileCard card);
+  Future<void> unblock(String peerSub);
+  Future<void> load();
+}
+
 abstract class ConnectionRepository {
   Stream<List<Connection>> watchAll();
   Future<Connection?> byPeer(String peerSub);

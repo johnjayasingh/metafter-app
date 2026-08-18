@@ -12,7 +12,8 @@ abstract final class AppDatabase {
   /// Current schema version.
   ///
   /// v2 adds the durable `seen_messages` replay ledger (finding [0]).
-  static const int schemaVersion = 2;
+  /// v3 adds the `blocked` table (Block List, DESIGN_SPEC §11.2).
+  static const int schemaVersion = 3;
 
   /// Open (creating on first run) the app database.
   ///
@@ -41,6 +42,21 @@ abstract final class AppDatabase {
     if (oldVersion < 2) {
       await _createSeenMessages(db);
     }
+    if (oldVersion < 3) {
+      await _createBlocked(db);
+    }
+  }
+
+  static Future<void> _createBlocked(Database db) async {
+    // Block List: peers whose requests/messages/sightings are dropped.
+    // Local-first — the blocked person is never informed.
+    await db.execute('''
+      CREATE TABLE blocked (
+        peer_sub TEXT PRIMARY KEY,
+        card_json TEXT NOT NULL,
+        blocked_at INTEGER NOT NULL
+      )
+    ''');
   }
 
   static Future<void> _onCreate(Database db, int version) async {
@@ -147,6 +163,7 @@ abstract final class AppDatabase {
     ''');
 
     await _createSeenMessages(db);
+    await _createBlocked(db);
   }
 
   /// Durable processed-message ledger for replay protection (finding [0]).
@@ -174,6 +191,7 @@ abstract final class AppDatabase {
     'messages',
     'settings',
     'seen_messages',
+    'blocked',
   ];
 
   /// Delete every row from every table (sign-out / account change, finding

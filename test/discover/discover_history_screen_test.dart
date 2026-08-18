@@ -4,6 +4,7 @@ import 'package:metafter/core/domain/models.dart';
 import 'package:metafter/features/home/presentation/pages/discover_history_screen.dart';
 
 import 'discover_fakes.dart';
+import 'package:metafter/l10n/app_localizations.dart';
 
 void main() {
   Encounter encounter(DateTime now) => Encounter(
@@ -29,7 +30,10 @@ void main() {
     fakes.encounters.rows.add(encounter(DateTime.now()));
 
     await tester.pumpWidget(
-      const MaterialApp(home: DiscoverHistoryScreen()),
+      MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: DiscoverHistoryScreen()),
     );
     await tester.pump(); // watchDay emits its first value
 
@@ -67,7 +71,10 @@ void main() {
     installFakeServices();
 
     await tester.pumpWidget(
-      const MaterialApp(home: DiscoverHistoryScreen()),
+      MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: DiscoverHistoryScreen()),
     );
     await tester.pump();
 

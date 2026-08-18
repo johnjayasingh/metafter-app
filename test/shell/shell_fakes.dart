@@ -174,11 +174,13 @@ AppServices installShellTestServices({
     connections: FakeConnectionRepository(),
     messages: FakeMessageRepository(),
     settings: FakeSettingsRepository(),
+    blocks: FakeBlockRepository(),
     engine: resolvedEngine,
     transport: FakeTransportClient(),
     session: session ?? FakeSessionService(engine: engine),
     connection: FakeConnectionService(),
     messaging: FakeMessageService(),
+    calls: buildFakeCallService(),
   );
   AppServices.install(services);
   return services;

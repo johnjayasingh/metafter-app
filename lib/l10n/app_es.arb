@@ -1,0 +1,43 @@
+{
+  "@@locale": "es",
+  "tabDiscover": "Descubrir",
+  "tabHome": "Inicio",
+  "tabMeet": "Conocer",
+  "tabMessages": "Mensajes",
+  "youAreDiscoverable": "Eres visible",
+  "youAreNotDiscoverable": "No eres visible",
+  "discoverableSub": "La gente cercana puede verte — toca para conocerla",
+  "incognitoSub": "Modo incógnito activado — otros no pueden verte",
+  "notDiscoverableSub": "Toca para conectar con gente cercana",
+  "letsGo": "¡Vamos!",
+  "endSession": "Terminar sesión",
+  "discoverableForNext": "Visible durante las próximas",
+  "setDistance": "Definir distancia",
+  "timeRemaining": "Tiempo restante: {time}",
+  "@timeRemaining": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "incognitoMode": "Estás en modo incógnito",
+  "connect": "Conectar",
+  "requested": "Solicitado",
+  "connected": "Conectado",
+  "message": "Mensaje",
+  "unblock": "Desbloquear",
+  "blockList": "Lista de bloqueados",
+  "settingsLanguage": "Idioma",
+  "settingsTimeFormat": "Formato de hora",
+  "settingsAccessibility": "Accesibilidad",
+  "settingsPrivacy": "Privacidad y seguridad",
+  "settingsDiscoverableTime": "Tiempo visible",
+  "settingsProximity": "Distancia de proximidad",
+  "settingsMood": "Anillo de ánimo",
+  "settingsShare": "Compartir perfil",
+  "settingsVerification": "Verificación de identidad",
+  "logOut": "Cerrar sesión",
+  "getPro": "Obtener MetAfter Pro",
+  "seeProfile": "Ver perfil"
+}

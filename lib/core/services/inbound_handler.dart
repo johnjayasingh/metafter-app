@@ -25,6 +25,7 @@ class InboundHandler {
     required RequestRepository requests,
     required ConnectionRepository connections,
     required MessageRepository messages,
+    BlockRepository? blocks,
     ReceiptSender? sendReceipt,
     DateTime Function()? now,
     SeenMessageLedger? seen,
@@ -32,6 +33,7 @@ class InboundHandler {
   })  : _requests = requests,
         _connections = connections,
         _messages = messages,
+        _blocks = blocks,
         _sendReceipt = sendReceipt,
         _now = now ?? DateTime.now,
         _seen = seen,
@@ -40,6 +42,10 @@ class InboundHandler {
   final RequestRepository _requests;
   final ConnectionRepository _connections;
   final MessageRepository _messages;
+  final BlockRepository? _blocks;
+
+  bool _isBlocked(String sub) =>
+      _blocks?.blockedSubs.value.contains(sub) ?? false;
   final DateTime Function() _now;
 
   /// Durable replay ledger (finding [0]). Optional so unit tests can exercise
@@ -64,6 +70,11 @@ class InboundHandler {
     ConnectRequestPayload payload, {
     InboundVia via = InboundVia.ble,
   }) async {
+    if (_isBlocked(payload.senderCard.sub)) {
+      debugPrint('InboundHandler: request from blocked '
+          '${payload.senderCard.sub} — dropped');
+      return;
+    }
     final existing = await _requests.byId(payload.requestId);
     if (existing != null) return; // duplicate (e.g. BLE first, relay later)
     await _requests.upsert(ConnectionRequest(
@@ -115,6 +126,10 @@ class InboundHandler {
     required DateTime sentAt,
     int? expiresInSec,
   }) async {
+    if (_isBlocked(from)) {
+      debugPrint('InboundHandler: message from blocked $from — dropped');
+      return;
+    }
     final connection = await _connections.byPeer(from);
     if (connection == null) {
       debugPrint('InboundHandler: message from non-connection $from — dropped');

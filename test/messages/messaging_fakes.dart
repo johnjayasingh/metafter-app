@@ -312,11 +312,13 @@ class MessagingHarness {
       connections: connections,
       messages: messages,
       settings: settings,
+      blocks: FakeBlockRepository(),
       engine: engine,
       transport: FakeTransportClient(),
       session: FakeSessionService(),
       connection: connection,
       messaging: messaging,
+      calls: buildFakeCallService(),
     ));
 
     return MessagingHarness._(

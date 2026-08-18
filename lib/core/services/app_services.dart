@@ -2,6 +2,7 @@ import '../proximity/proximity_engine.dart';
 import '../repositories/repositories.dart';
 import '../transport/transport_client.dart';
 import 'services.dart';
+import 'call_service.dart';
 
 /// Composition root / service locator.
 ///
@@ -19,11 +20,13 @@ class AppServices {
     required this.connections,
     required this.messages,
     required this.settings,
+    required this.blocks,
     required this.engine,
     required this.transport,
     required this.session,
     required this.connection,
     required this.messaging,
+    required this.calls,
   });
 
   final ProfileRepository profile;
@@ -32,6 +35,7 @@ class AppServices {
   final ConnectionRepository connections;
   final MessageRepository messages;
   final SettingsRepository settings;
+  final BlockRepository blocks;
 
   final ProximityEngine engine;
   final TransportClient transport;
@@ -39,6 +43,7 @@ class AppServices {
   final SessionService session;
   final ConnectionService connection;
   final MessageService messaging;
+  final CallService calls;
 
   static AppServices? _instance;
 

@@ -114,30 +114,41 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
       child: Column(
         children: [
           const SizedBox(height: 8),
-          Center(
-            child: SizedBox(
-              width: 220,
-              height: 220,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFEFEF),
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    width: 2,
+          // The scan stage, in the app's own radar language: concentric
+          // rings around a red-ringed face oval on the Meet gradient —
+          // replacing the flat grey circle that read as a placeholder.
+          const Center(child: _ScanStage()),
+          const SizedBox(height: 24),
+          // No-flash reassurance: the scan uses Rekognition's movement-only
+          // challenge (backend pins FACE_MOVEMENT_CHALLENGE), so there are no
+          // flashing colours — safe for photosensitive users, and worth
+          // saying out loud.
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8F3EC),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.remove_red_eye_outlined,
+                    size: 18, color: Color(0xFF1D6E4A)),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'No flashing lights — just turn your head slowly.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1D6E4A),
+                    ),
                   ),
                 ),
-                child: const Center(
-                  child: Icon(
-                    Icons.face_retouching_natural_rounded,
-                    color: AppColors.textSecondary,
-                    size: 64,
-                  ),
-                ),
-              ),
+              ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 18),
           // This is the ONLY briefing the user gets: the SDK's own start view
           // is disabled so the scan opens straight into the camera rather than
           // into a second, off-brand intro.
@@ -150,15 +161,81 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
             icon: Icons.center_focus_weak_rounded,
             text: 'Hold your face inside the oval until it fills the frame.',
           ),
-          const SizedBox(height: 12),
-          const _ScanHint(
-            icon: Icons.timer_outlined,
-            text: 'Stay still — the check takes a couple of seconds.',
+        ],
+      ),
+    );
+  }
+}
+
+/// The pre-scan stage: MetAfter's radar aesthetic — a dark→red gradient disc,
+/// faint concentric rings, and a brand-red face oval with a soft glow. Echoes
+/// the Meet radar so verification feels like part of the same world.
+class _ScanStage extends StatelessWidget {
+  const _ScanStage();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 230,
+      height: 230,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1A0A0B), Color(0xFF6B1114), Color(0xFFB81B20)],
+        ),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Radar rings.
+          const Positioned.fill(
+            child: CustomPaint(painter: _StageRingsPainter()),
+          ),
+          // Face oval: brand ring + soft glow, like the centre avatar on Meet.
+          Container(
+            width: 108,
+            height: 138,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.all(Radius.elliptical(54, 69)),
+              border: Border.all(color: Colors.white, width: 3),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.brandRed.withValues(alpha: 0.55),
+                  blurRadius: 26,
+                  spreadRadius: 2,
+                ),
+              ],
+            ),
+            child: const Center(
+              child: Icon(Icons.face_6_rounded, color: Colors.white70, size: 56),
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+class _StageRingsPainter extends CustomPainter {
+  const _StageRingsPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final maxR = size.shortestSide * 0.48;
+    for (var i = 4; i >= 1; i--) {
+      final paint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withValues(alpha: 0.10 + (4 - i) * 0.05);
+      canvas.drawCircle(center, maxR * (i / 4), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StageRingsPainter oldDelegate) => false;
 }
 
 /// One line of pre-scan guidance — icon plus copy, in the app's own styling.

@@ -181,6 +181,7 @@ class _ChatScreenState extends State<ChatScreen> {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => CallScreen(
         name: card.name,
+        peerSub: widget.peerSub,
         card: card,
         isVideo: isVideo,
       ),

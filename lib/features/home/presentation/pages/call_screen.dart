@@ -1,61 +1,101 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../../../../core/domain/models.dart';
-import '../../../../core/theme/app_colors.dart';
+import '../../../../core/services/app_services.dart';
+import '../../../../core/services/call_service.dart';
 import '../../../../core/widgets/peer_avatar.dart';
 
-/// Voice or video call screen — a simulated preview this phase
-/// (DESIGN_SPEC §10: real WebRTC signalling is a later milestone).
+/// Voice or video call screen — REAL WebRTC (DESIGN_SPEC §10).
 ///
-/// Driven by [isVideo] — switches between a full-bleed remote video preview
-/// (with self-PIP) and a centered avatar voice-only layout. Both share the
-/// same control bar (mute, speaker, camera toggle, end call). When [card] is
-/// provided the peer is rendered with [PeerAvatar] (base64 photo / initials);
-/// [photoUrl] remains as a legacy fallback.
+/// Media flows peer-to-peer (SRTP, STUN-assisted); signalling rides the E2E
+/// envelope relay, so the peer rings live over MQTT. Outgoing calls start in
+/// [initState]; incoming ones present Accept / Decline until answered.
 class CallScreen extends StatefulWidget {
   const CallScreen({
     super.key,
     required this.name,
-    this.photoUrl,
+    required this.peerSub,
     this.card,
     required this.isVideo,
+    this.incoming = false,
   });
 
   final String name;
-  final String? photoUrl;
+  final String peerSub;
   final ProfileCard? card;
   final bool isVideo;
+
+  /// True when this screen presents a ringing incoming call.
+  final bool incoming;
 
   @override
   State<CallScreen> createState() => _CallScreenState();
 }
 
 class _CallScreenState extends State<CallScreen> {
-  bool _muted = false;
+  CallService get _calls => AppServices.I.calls;
+
   bool _speakerOn = false;
-  bool _cameraOn = true;
-  bool _connecting = true;
   Duration _elapsed = Duration.zero;
   Timer? _timer;
+  bool _popped = false;
 
   @override
   void initState() {
     super.initState();
-    // Simulate "Connecting..." → connected after 1.5 s, then start ticking.
-    Future<void>.delayed(const Duration(milliseconds: 1500), () {
-      if (!mounted) return;
-      setState(() => _connecting = false);
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
-        setState(() => _elapsed += const Duration(seconds: 1));
-      });
-    });
+    _calls.phase.addListener(_onPhase);
+    if (!widget.incoming) {
+      unawaited(() async {
+        final ok =
+            await _calls.startCall(widget.peerSub, video: widget.isVideo);
+        if (!ok && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text("Couldn't reach them — try again in a moment."),
+          ));
+          _popOnce();
+        }
+      }());
+    }
+    // Video calls default to speaker.
+    if (widget.isVideo) {
+      _speakerOn = true;
+      Helper.setSpeakerphoneOn(true);
+    }
+  }
+
+  void _onPhase() {
+    final phase = _calls.phase.value;
+    if (!mounted) return;
+    setState(() {});
+    switch (phase) {
+      case CallPhase.connected:
+        _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+          if (mounted) setState(() => _elapsed += const Duration(seconds: 1));
+        });
+      case CallPhase.ended:
+      case CallPhase.failed:
+      case null:
+        _timer?.cancel();
+        _timer = null;
+        // Give "Call ended" a beat, then leave.
+        Timer(const Duration(milliseconds: 900), _popOnce);
+      default:
+        break;
+    }
+  }
+
+  void _popOnce() {
+    if (_popped || !mounted) return;
+    _popped = true;
+    Navigator.of(context).pop();
   }
 
   @override
   void dispose() {
+    _calls.phase.removeListener(_onPhase);
     _timer?.cancel();
     super.dispose();
   }
@@ -66,18 +106,36 @@ class _CallScreenState extends State<CallScreen> {
     return '$m:$s';
   }
 
+  String get _statusLine => switch (_calls.phase.value) {
+        CallPhase.ringing => 'Calling…',
+        CallPhase.incoming =>
+          widget.isVideo ? 'Incoming video call' : 'Incoming call',
+        CallPhase.connecting => 'Connecting…',
+        CallPhase.connected => _fmt(_elapsed),
+        CallPhase.failed => "Couldn't connect",
+        CallPhase.ended || null => 'Call ended',
+      };
+
   @override
   Widget build(BuildContext context) {
+    final phase = _calls.phase.value;
+    final live = phase == CallPhase.connected;
+    final showVideo = widget.isVideo && live;
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Stack(
           children: [
-            // Background — for video call, a faux remote feed; for voice, a
-            // soft gradient.
+            // Stage: remote video full-bleed when live, else the voice
+            // gradient with the peer avatar.
             Positioned.fill(
-              child: widget.isVideo
-                  ? _VideoStage(photoUrl: widget.photoUrl, card: widget.card)
+              child: showVideo
+                  ? RTCVideoView(
+                      _calls.remoteRenderer,
+                      objectFit:
+                          RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                    )
                   : Container(
                       decoration: const BoxDecoration(
                         gradient: LinearGradient(
@@ -90,210 +148,105 @@ class _CallScreenState extends State<CallScreen> {
                           ],
                         ),
                       ),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.card != null)
+                              PeerAvatar(card: widget.card!, size: 120)
+                            else
+                              CircleAvatar(
+                                radius: 60,
+                                backgroundColor: Colors.white24,
+                                child: Text(
+                                  widget.name.isEmpty
+                                      ? '?'
+                                      : widget.name[0].toUpperCase(),
+                                  style: const TextStyle(
+                                      fontSize: 42, color: Colors.white),
+                                ),
+                              ),
+                            const SizedBox(height: 20),
+                            Text(widget.name,
+                                style: const TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white)),
+                          ],
+                        ),
+                      ),
                     ),
             ),
 
-            // Top: name + status + close
+            // Self-preview PIP while video is live.
+            if (showVideo)
+              Positioned(
+                right: 16,
+                top: 16,
+                width: 110,
+                height: 160,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: RTCVideoView(
+                    _calls.localRenderer,
+                    mirror: true,
+                    objectFit:
+                        RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                  ),
+                ),
+              ),
+
+            // Status line.
             Positioned(
-              top: 8,
-              left: 12,
-              right: 12,
-              child: Row(
+              top: 12,
+              left: 0,
+              right: 0,
+              child: Column(
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                          color: Colors.white, size: 24),
-                      padding: EdgeInsets.zero,
-                      onPressed: () => Navigator.of(context).pop(),
+                  if (showVideo)
+                    Text(widget.name,
+                        style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white)),
+                  Text(
+                    _statusLine,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.white.withValues(alpha: 0.85),
                     ),
                   ),
-                  const Spacer(),
-                  if (widget.isVideo)
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.35),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.cameraswitch_outlined,
-                          color: Colors.white, size: 22),
-                    ),
                 ],
               ),
             ),
 
-            // Voice-only avatar block
-            if (!widget.isVideo)
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.4),
-                            width: 2),
-                      ),
-                      child: widget.card != null
-                          ? PeerAvatar(card: widget.card!, size: 130)
-                          : ClipOval(
-                              child: widget.photoUrl != null
-                                  ? Image.network(
-                                      widget.photoUrl!,
-                                      width: 130,
-                                      height: 130,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) => Container(
-                                        width: 130,
-                                        height: 130,
-                                        color: Colors.white24,
-                                      ),
-                                    )
-                                  : Container(
-                                      width: 130,
-                                      height: 130,
-                                      color: Colors.white24,
-                                      child: const Icon(Icons.person,
-                                          color: Colors.white38, size: 56),
-                                    ),
-                            ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(widget.name,
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        )),
-                    const SizedBox(height: 6),
-                    Text(
-                      _connecting
-                          ? 'Calling… (preview — calls ship in a later release)'
-                          : _fmt(_elapsed),
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Video: name + timer overlay near top
-            if (widget.isVideo)
-              Positioned(
-                top: 60,
-                left: 0,
-                right: 0,
-                child: Column(
-                  children: [
-                    Text(widget.name,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          shadows: [
-                            Shadow(blurRadius: 6, color: Colors.black54),
-                          ],
-                        )),
-                    const SizedBox(height: 4),
-                    Text(
-                      _connecting
-                          ? 'Calling… (preview — calls ship in a later release)'
-                          : _fmt(_elapsed),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: Colors.white,
-                        shadows: [
-                          Shadow(blurRadius: 6, color: Colors.black54),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Bottom controls
+            // Controls.
             Positioned(
               left: 0,
               right: 0,
-              bottom: 32,
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _CallControl(
-                        icon: _muted ? Icons.mic_off : Icons.mic,
-                        active: _muted,
-                        label: 'Mute',
-                        onTap: () => setState(() => _muted = !_muted),
-                      ),
-                      _CallControl(
-                        icon: _speakerOn
-                            ? Icons.volume_up
-                            : Icons.volume_up_outlined,
-                        active: _speakerOn,
-                        label: 'Speaker',
-                        onTap: () =>
-                            setState(() => _speakerOn = !_speakerOn),
-                      ),
-                      if (widget.isVideo)
-                        _CallControl(
-                          icon: _cameraOn
-                              ? Icons.videocam
-                              : Icons.videocam_off,
-                          active: !_cameraOn,
-                          label: 'Camera',
-                          onTap: () =>
-                              setState(() => _cameraOn = !_cameraOn),
-                        )
-                      else
-                        _CallControl(
-                          icon: Icons.videocam_outlined,
-                          active: false,
-                          label: 'Video',
-                          onTap: () {
-                            Navigator.of(context).pushReplacement(
-                              MaterialPageRoute<void>(
-                                builder: (_) => CallScreen(
-                                  name: widget.name,
-                                  photoUrl: widget.photoUrl,
-                                  card: widget.card,
-                                  isVideo: true,
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 28),
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).pop(),
-                    child: Container(
-                      width: 68,
-                      height: 68,
-                      decoration: const BoxDecoration(
-                        color: AppColors.brandRed,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.call_end,
-                          color: Colors.white, size: 30),
+              bottom: 28,
+              child: phase == CallPhase.incoming
+                  ? _IncomingControls(
+                      onAccept: () => _calls.accept(),
+                      onDecline: () async {
+                        await _calls.reject();
+                      },
+                    )
+                  : _LiveControls(
+                      muted: _calls.muted,
+                      speakerOn: _speakerOn,
+                      isVideo: widget.isVideo,
+                      onMute: () => setState(_calls.toggleMute),
+                      onSpeaker: () {
+                        setState(() => _speakerOn = !_speakerOn);
+                        Helper.setSpeakerphoneOn(_speakerOn);
+                      },
+                      onFlipCamera: () => _calls.switchCamera(),
+                      onEnd: () async {
+                        await _calls.hangUp();
+                        _popOnce();
+                      },
                     ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
@@ -302,88 +255,129 @@ class _CallScreenState extends State<CallScreen> {
   }
 }
 
-class _VideoStage extends StatelessWidget {
-  const _VideoStage({required this.photoUrl, required this.card});
-  final String? photoUrl;
-  final ProfileCard? card;
+class _IncomingControls extends StatelessWidget {
+  const _IncomingControls({required this.onAccept, required this.onDecline});
+
+  final VoidCallback onAccept;
+  final VoidCallback onDecline;
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        // Faux remote feed: the peer's avatar on a dark stage (no real
-        // video this phase).
-        if (card != null)
-          ColoredBox(
-            color: const Color(0xFF141414),
-            child: Center(child: PeerAvatar(card: card!, size: 180)),
-          )
-        else if (photoUrl != null)
-          Image.network(photoUrl!,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(color: Colors.black87))
-        else
-          Container(color: Colors.black87),
-        Container(color: Colors.black.withValues(alpha: 0.25)),
-        // Self preview PIP
-        Positioned(
-          top: 110,
-          right: 16,
-          child: Container(
-            width: 100,
-            height: 140,
-            decoration: BoxDecoration(
-              color: Colors.black,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white24, width: 1),
-            ),
-            child: const Center(
-              child: Icon(Icons.person, color: Colors.white38, size: 48),
-            ),
-          ),
+        _RoundButton(
+          color: const Color(0xFFB81B20),
+          icon: Icons.call_end_rounded,
+          label: 'Decline',
+          onTap: onDecline,
+        ),
+        _RoundButton(
+          color: const Color(0xFF1D6E4A),
+          icon: Icons.call_rounded,
+          label: 'Accept',
+          onTap: onAccept,
         ),
       ],
     );
   }
 }
 
-class _CallControl extends StatelessWidget {
-  const _CallControl({
+class _LiveControls extends StatelessWidget {
+  const _LiveControls({
+    required this.muted,
+    required this.speakerOn,
+    required this.isVideo,
+    required this.onMute,
+    required this.onSpeaker,
+    required this.onFlipCamera,
+    required this.onEnd,
+  });
+
+  final bool muted;
+  final bool speakerOn;
+  final bool isVideo;
+  final VoidCallback onMute;
+  final VoidCallback onSpeaker;
+  final VoidCallback onFlipCamera;
+  final VoidCallback onEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        _RoundButton(
+          color: Colors.white.withValues(alpha: muted ? 0.9 : 0.25),
+          iconColor: muted ? Colors.black : Colors.white,
+          icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+          label: 'Mute',
+          onTap: onMute,
+        ),
+        if (isVideo)
+          _RoundButton(
+            color: Colors.white.withValues(alpha: 0.25),
+            icon: Icons.cameraswitch_rounded,
+            label: 'Flip',
+            onTap: onFlipCamera,
+          )
+        else
+          _RoundButton(
+            color: Colors.white.withValues(alpha: speakerOn ? 0.9 : 0.25),
+            iconColor: speakerOn ? Colors.black : Colors.white,
+            icon: Icons.volume_up_rounded,
+            label: 'Speaker',
+            onTap: onSpeaker,
+          ),
+        _RoundButton(
+          color: const Color(0xFFB81B20),
+          icon: Icons.call_end_rounded,
+          label: 'End',
+          onTap: onEnd,
+        ),
+      ],
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({
+    required this.color,
     required this.icon,
-    required this.active,
     required this.label,
     required this.onTap,
+    this.iconColor = Colors.white,
   });
+
+  final Color color;
   final IconData icon;
-  final bool active;
+  final Color iconColor;
   final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              color: active
-                  ? Colors.white
-                  : Colors.white.withValues(alpha: 0.18),
-              shape: BoxShape.circle,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: color,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 66,
+              height: 66,
+              child: Icon(icon, color: iconColor, size: 30),
             ),
-            child: Icon(icon,
-                color: active ? Colors.black : Colors.white, size: 26),
           ),
-          const SizedBox(height: 8),
-          Text(label,
-              style: const TextStyle(fontSize: 12, color: Colors.white70)),
-        ],
-      ),
+        ),
+        const SizedBox(height: 6),
+        Text(label,
+            style: TextStyle(
+                fontSize: 12, color: Colors.white.withValues(alpha: 0.85))),
+      ],
     );
   }
 }

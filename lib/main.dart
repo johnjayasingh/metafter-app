@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 
 import 'core/config/environment_config.dart';
@@ -12,6 +15,8 @@ import 'core/services/app_services.dart';
 import 'core/services/bootstrap_services.dart';
 import 'core/theme/app_theme.dart';
 import 'features/signup/data/signup_draft.dart';
+import 'features/home/presentation/pages/call_screen.dart';
+import 'core/domain/models.dart';
 
 /// Global navigator key — allows triggering navigation from outside the
 /// widget tree (e.g. session timeout handlers).
@@ -67,6 +72,30 @@ Future<void> bootstrap({
   // on, real BLE otherwise, in every flavor.
   await initAppServices(simulated: MockData.demoContent);
 
+  // Incoming WebRTC call → ring: push the call screen from anywhere.
+  AppServices.I.calls.onIncomingCall = (peerSub, video) async {
+    debugPrint('Ring: incoming ${video ? 'video' : 'audio'} call from $peerSub');
+    ProfileCard? card;
+    try {
+      card = (await AppServices.I.connections.byPeer(peerSub))?.card;
+    } catch (_) {}
+    final nav = navigatorKey.currentState;
+    if (nav == null) {
+      debugPrint('Ring: navigator not ready — call stays in CallService');
+      return;
+    }
+    unawaited(nav.push(MaterialPageRoute<void>(
+      builder: (_) => CallScreen(
+        name: card?.name ?? 'Incoming call',
+        peerSub: peerSub,
+        card: card,
+        isVideo: video,
+        incoming: true,
+      ),
+    )));
+  };
+
+
   // Prefill the signup draft with mock data so we can tab through the
   // multi-step signup flow without retyping everything. Demo Content only —
   // it must never land on a real account.
@@ -95,13 +124,40 @@ class MetafterApp extends StatelessWidget {
   final String title;
   final bool debugBanner;
 
+  /// Settings language label → locale. Unknown labels fall back to English.
+  static Locale _localeFor(String language) => switch (language) {
+        'Spanish' => const Locale('es'),
+        'French' => const Locale('fr'),
+        'German' => const Locale('de'),
+        'Japanese' => const Locale('ja'),
+        _ => const Locale('en'),
+      };
+
   @override
   Widget build(BuildContext context) {
+    // Rebuild the whole MaterialApp when the language changes — the picker
+    // used to be decorative (finding: "no i18n exists").
+    if (!AppServices.isReady) return _app(const Locale('en'));
+    return ValueListenableBuilder<String>(
+      valueListenable: AppServices.I.settings.language,
+      builder: (context, language, _) => _app(_localeFor(language)),
+    );
+  }
+
+  Widget _app(Locale locale) {
     return MaterialApp.router(
       title: title,
       debugShowCheckedModeBanner: debugBanner,
       theme: AppTheme.lightTheme,
       routerConfig: AppRouter.router,
+      locale: locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();
         // Accessibility "Larger Text": scale all type by 15%. Applied here so

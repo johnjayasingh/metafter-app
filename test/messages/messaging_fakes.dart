@@ -244,6 +244,10 @@ class FakeSessionService implements SessionService {
   @override
   Future<String?> start() async => null;
 
+
+  @override
+  Future<void> updatePresence() async {}
+
   @override
   Future<void> end() async {}
 }

@@ -38,7 +38,9 @@ void main() {
     installShellTestServices();
     await pumpToHome(tester);
 
-    expect(find.text('You are not discoverable'), findsOneWidget);
+    // Passive presence: the shell fake advertises by default, so the idle
+    // card states that others can already see you.
+    expect(find.text('You are discoverable'), findsOneWidget);
     expect(find.text('Let’s Go!'), findsOneWidget);
     expect(find.text('Discoverable for the next'), findsOneWidget);
     expect(find.text('Set Distance'), findsOneWidget);
@@ -97,7 +99,8 @@ void main() {
     await tester.tap(find.text('End'));
     await tester.pumpAndSettle();
 
-    expect(find.text('You are not discoverable'), findsOneWidget);
+    // Idle again — and still passively discoverable.
+    expect(find.text('You are discoverable'), findsOneWidget);
     expect(engine.isRunning, isFalse);
     await engine.dispose();
   });

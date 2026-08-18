@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/models.dart';
 import 'proximity_engine.dart';
 
 /// Routes every call to either the real BLE engine or the simulated one,
@@ -84,6 +85,20 @@ class SwitchableProximityEngine implements ProximityEngine {
     // Whoever was in range a moment ago was the OTHER engine's idea of nearby.
     if (!_nearby.isClosed) _nearby.add(const []);
 
+    // Restore passive presence on the engine now in charge.
+    final presence = _presence;
+    if (presence != null) {
+      try {
+        await next.updatePresence(
+          card: presence.card,
+          fullPhotoBase64: presence.photo,
+          visible: presence.visible,
+        );
+      } catch (e) {
+        debugPrint('Proximity hand-over: presence restore failed: $e');
+      }
+    }
+
     if (config != null) {
       try {
         await next.startSession(config);
@@ -120,6 +135,23 @@ class SwitchableProximityEngine implements ProximityEngine {
   Future<void> stopSession() {
     _config = null;
     return _attached.stopSession();
+  }
+
+  ({ProfileCard? card, String? photo, bool visible})? _presence;
+
+  @override
+  Future<void> updatePresence({
+    ProfileCard? card,
+    String? fullPhotoBase64,
+    required bool visible,
+  }) {
+    // Remembered so an engine hand-over restores the same presence state.
+    _presence = (card: card, photo: fullPhotoBase64, visible: visible);
+    return _attached.updatePresence(
+      card: card,
+      fullPhotoBase64: fullPhotoBase64,
+      visible: visible,
+    );
   }
 
   @override

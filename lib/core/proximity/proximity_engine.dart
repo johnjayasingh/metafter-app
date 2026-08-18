@@ -50,6 +50,17 @@ abstract class ProximityEngine {
   /// back, which is what this does.
   Future<void> setIncognito(bool value);
 
+  /// Passive presence: advertise + serve [card] over GATT even with no
+  /// session running, so others can discover you while you are not searching.
+  /// Discoverability's only off switch is incognito ([visible] false) — or a
+  /// null [card] (signed out). A running session takes precedence: its own
+  /// config decides the peripheral state until it ends.
+  Future<void> updatePresence({
+    ProfileCard? card,
+    String? fullPhotoBase64,
+    required bool visible,
+  });
+
   /// Deliver a connect request to a peer currently in range.
   /// Returns true when the peer's device acknowledged the GATT write.
   Future<bool> sendRequest(String peerSub, ConnectRequestPayload payload);

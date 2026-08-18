@@ -1490,11 +1490,38 @@ class _DiscoverCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 69),
-        _CapText('You are not discoverable', style: _kCardHeadlineStyle),
-        const SizedBox(height: 17),
-        _CapText(
-          'Tap to connect with people nearby',
-          style: _kCardBodyStyle,
+        // Passive presence: unless incognito, the app advertises even with no
+        // session running — the idle card states the truth of the radio, not
+        // of the session.
+        ValueListenableBuilder<bool>(
+          valueListenable: AppServices.I.session.advertising,
+          builder: (context, advertising, _) =>
+              ValueListenableBuilder<bool>(
+            valueListenable: AppServices.I.settings.incognitoScan,
+            builder: (context, incognito, _) {
+              final (title, sub) = advertising
+                  ? (
+                      'You are discoverable',
+                      'People nearby can see you — tap to meet them'
+                    )
+                  : incognito
+                      ? (
+                          'You are not discoverable',
+                          'Incognito is on — others can\'t see you'
+                        )
+                      : (
+                          'You are not discoverable',
+                          'Tap to connect with people nearby'
+                        );
+              return Column(
+                children: [
+                  _CapText(title, style: _kCardHeadlineStyle),
+                  const SizedBox(height: 17),
+                  _CapText(sub, style: _kCardBodyStyle),
+                ],
+              );
+            },
+          ),
         ),
         const SizedBox(height: 26),
         Padding(

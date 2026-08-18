@@ -134,6 +134,32 @@ class BleProximityEngine implements ProximityEngine {
   /// [ble.PeripheralManager] rather than retry against a wedged one.
   int _peripheralAttempts = 0;
 
+  // -- passive presence ------------------------------------------------------
+  // Discoverability is no longer tied to a running session: unless incognito,
+  // the app advertises (and serves its card over GATT) the whole time it is
+  // alive, so others can find you even while you are not searching yourself.
+  // A session only adds the central leg (scanning + radar).
+
+  ProfileCard? _presenceCard;
+  String? _presencePhoto;
+  bool _presenceVisible = false;
+
+  /// Permanent reconcile loop: enforces the desired peripheral state and
+  /// sweeps stale write buffers. Runs from the first presence/session call
+  /// until dispose — deliberately NOT generation-gated.
+  Timer? _presenceTimer;
+
+  /// GATT request listeners live for the lifetime of the PeripheralManager,
+  /// not the session — presence-only mode must keep serving reads/writes.
+  final List<StreamSubscription<Object?>> _gattSubs = [];
+
+  /// Whether the peripheral role should currently be up.
+  bool get _shouldAdvertise {
+    if (_disposed) return false;
+    if (_running) return !(_config?.incognito ?? true);
+    return _presenceVisible && _presenceCard != null;
+  }
+
   ble.GATTService? _gattService;
 
   /// Peers keyed by the scan result's device remote id.
@@ -211,6 +237,18 @@ class BleProximityEngine implements ProximityEngine {
     }
 
     if (!config.incognito) {
+      // Passive presence may already have the radio up. The GATT service is
+      // identical either way (the served card switches to the session card
+      // through _config alone), and tearing the advertiser down just to
+      // rebuild it wedges some vendor stacks — so reuse it.
+      if (_peripheralAvailable) {
+        _ensurePresenceTimer();
+        await _startScanning(gen);
+        _periodic(const Duration(seconds: 1), gen, _sweepExpired);
+        _periodic(
+            const Duration(seconds: 15), gen, () => _retryPeripheral(gen));
+        return;
+      }
       // Bounded on purpose. _startPeripheral's own awaits are individually
       // capped, but the vendor BLE stack can wedge *inside* a single call —
       // observed on Android 16, where the GATT server registers and then
@@ -263,25 +301,28 @@ class BleProximityEngine implements ProximityEngine {
       await s.cancel();
     }
     _subs.clear();
-    // The GATT request listeners live in _subs, so they must be re-attached
-    // by the next session's _startPeripheral.
-    _gattListenersAttached = false;
-    _peripheralAvailable = false;
     _peripheralAttempts = 0;
 
     try {
       await fbp.FlutterBluePlus.stopScan();
     } catch (_) {}
-    final peripheral = _peripheral;
-    if (peripheral != null) {
-      try {
-        await peripheral.stopAdvertising();
-      } catch (_) {}
-      try {
-        await peripheral.removeAllServices();
-      } catch (_) {}
+    // Ending a session no longer tears the peripheral down when passive
+    // presence wants it up — being discoverable outlives the search. The
+    // served card falls back from the session card to the presence card
+    // automatically (see _servedCardBytes).
+    if (!_shouldAdvertise) {
+      final peripheral = _peripheral;
+      if (peripheral != null) {
+        try {
+          await peripheral.stopAdvertising();
+        } catch (_) {}
+        try {
+          await peripheral.removeAllServices();
+        } catch (_) {}
+      }
+      _gattService = null;
+      _peripheralAvailable = false;
     }
-    _gattService = null;
 
     _peers.clear();
     _writeBuffers.clear();
@@ -296,14 +337,33 @@ class BleProximityEngine implements ProximityEngine {
   }
 
   @override
-  Future<void> setIncognito(bool value) async {
-    final config = _config;
-    if (config == null || !_running || config.incognito == value) return;
-    _config = config.copyWith(incognito: value);
+  Future<void> updatePresence({
+    ProfileCard? card,
+    String? fullPhotoBase64,
+    required bool visible,
+  }) async {
+    _presenceCard = card;
+    _presencePhoto = fullPhotoBase64;
+    _presenceVisible = visible && card != null;
+    _ensurePresenceTimer();
+    await _reconcilePeripheral();
+  }
 
-    if (value) {
-      // Hidden: tear the peripheral role down but keep scanning, so the user
-      // can still see who is around.
+  /// Brings the peripheral in line with [_shouldAdvertise]. Safe to call from
+  /// anywhere; heavy work is delegated to the guarded start/stop paths.
+  Future<void> _reconcilePeripheral() async {
+    if (_shouldAdvertise) {
+      if (!_peripheralAvailable && !_peripheralStartInFlight) {
+        // Presence-only bring-up needs Bluetooth readiness too; sessions have
+        // already run _ensureBluetoothReady by this point and repeat calls
+        // are cheap (permissions already granted).
+        if (!_running) {
+          final ready = await _ensureBluetoothReady();
+          if (!ready || !_shouldAdvertise) return;
+        }
+        _retryPeripheral(_generation);
+      }
+    } else if (_peripheralAvailable) {
       final peripheral = _peripheral;
       if (peripheral != null) {
         try {
@@ -315,12 +375,27 @@ class BleProximityEngine implements ProximityEngine {
       }
       _gattService = null;
       _peripheralAvailable = false;
-      debugPrint('BLE: incognito on — advertising stopped');
-    } else {
-      // Visible again. The periodic retry would pick this up within 15 s
-      // anyway; do it now so the switch feels immediate.
-      _retryPeripheral(_generation);
+      debugPrint('BLE: advertising stopped (hidden)');
     }
+  }
+
+  void _ensurePresenceTimer() {
+    _presenceTimer ??=
+        Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_disposed) return;
+      _sweepWriteBuffers();
+      unawaited(_reconcilePeripheral());
+    });
+  }
+
+  @override
+  Future<void> setIncognito(bool value) async {
+    final config = _config;
+    if (config == null || !_running || config.incognito == value) return;
+    _config = config.copyWith(incognito: value);
+    // Reconcile applies the flip immediately in both directions (the periodic
+    // retry would only pick it up within 15 s).
+    await _reconcilePeripheral();
   }
 
   @override
@@ -403,6 +478,13 @@ class BleProximityEngine implements ProximityEngine {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _presenceVisible = false;
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
+    for (final sub in _gattSubs) {
+      await sub.cancel();
+    }
+    _gattSubs.clear();
     await stopSession();
     await _nearbyCtrl.close();
     await _eventCtrl.close();
@@ -493,10 +575,10 @@ class BleProximityEngine implements ProximityEngine {
   /// while an attempt is still in flight (attempts can take up to 12 s, which
   /// straddles the 15 s retry tick).
   void _retryPeripheral(int gen) {
-    if (!_running || gen != _generation) return;
-    // Incognito means "deliberately not advertising" — the retry must not
-    // quietly make the user discoverable again.
-    if (_config?.incognito ?? false) return;
+    // _shouldAdvertise folds in every reason to stay dark: disposed, session
+    // incognito, presence hidden, no card to serve.
+    if (!_shouldAdvertise) return;
+    if (_running && gen != _generation) return;
     if (_peripheralAvailable || _peripheralStartInFlight) return;
     _peripheralStartInFlight = true;
     _peripheralAttempts++;
@@ -508,6 +590,11 @@ class BleProximityEngine implements ProximityEngine {
     if (_peripheralAttempts % 4 == 0) {
       debugPrint('BLE: peripheral wedged — rebuilding the manager');
       _peripheral = null;
+      // The old manager's request listeners die with it.
+      for (final sub in _gattSubs) {
+        unawaited(sub.cancel());
+      }
+      _gattSubs.clear();
       _gattListenersAttached = false;
     }
     debugPrint('BLE: retrying peripheral start (#$_peripheralAttempts)');
@@ -555,12 +642,15 @@ class BleProximityEngine implements ProximityEngine {
           await peripheral.authorize().timeout(const Duration(seconds: 3));
         } catch (_) {}
       }
-      if (!_running || gen != _generation) return;
+      // Presence-only bring-up has no session generation to respect — only
+      // "should we still be on the air at all".
+      if (!_shouldAdvertise) return;
+      if (_running && gen != _generation) return;
 
       if (!_gattListenersAttached) {
-        _subs.add(peripheral.characteristicReadRequested
+        _gattSubs.add(peripheral.characteristicReadRequested
             .listen(_onCharacteristicRead, onError: (Object _) {}));
-        _subs.add(peripheral.characteristicWriteRequested
+        _gattSubs.add(peripheral.characteristicWriteRequested
             .listen(_onCharacteristicWrite, onError: (Object _) {}));
         _gattListenersAttached = true;
       }
@@ -572,8 +662,12 @@ class BleProximityEngine implements ProximityEngine {
       debugPrint('BLE: advertising up');
       _peripheralAvailable = true;
 
-      // Sweep stale half-assembled writes.
-      _periodic(const Duration(seconds: 5), gen, _sweepWriteBuffers);
+      // Sweep stale half-assembled writes (sessions sweep faster; the
+      // permanent presence timer covers presence-only mode).
+      if (_running) {
+        _periodic(const Duration(seconds: 5), gen, _sweepWriteBuffers);
+      }
+      _ensurePresenceTimer();
     } catch (e) {
       // Peripheral role unavailable — keep the engine alive, scan-only.
       // Never silent: an invisible-but-scanning device is the hardest field
@@ -682,7 +776,9 @@ class BleProximityEngine implements ProximityEngine {
   /// has no photo — a zero length tells the reader to stop immediately and
   /// keep the small photo it already has from the card.
   Uint8List _servedPhotoBytes() {
-    final photo = _config?.fullPhotoBase64 ?? '';
+    final photo = (_running ? _config?.fullPhotoBase64 : null) ??
+        _presencePhoto ??
+        '';
     final payload = utf8.encode(photo.length > _maxFullPhotoB64Bytes ? '' : photo);
     final out = Uint8List(4 + payload.length);
     final len = payload.length;
@@ -700,7 +796,7 @@ class BleProximityEngine implements ProximityEngine {
   /// this card with a 40px thumbnail for exactly that reason). The length
   /// prefix lets the reader know the exact size and stop correctly.
   Uint8List _servedCardBytes() {
-    final card = _config?.myCard;
+    final card = (_running ? _config?.myCard : null) ?? _presenceCard;
     final jsonStr = card == null ? '{}' : _cardJsonWithSmallPhoto(card);
     final payload = utf8.encode(jsonStr);
     final out = Uint8List(4 + payload.length);

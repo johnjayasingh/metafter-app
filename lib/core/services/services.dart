@@ -52,6 +52,11 @@ abstract class SessionService {
   /// (e.g. "Bluetooth is off").
   Future<String?> start();
 
+  /// Re-applies passive discoverability from current state: profile present
+  /// and incognito off → advertise even with no session running; otherwise go
+  /// dark. Call after signup, at bootstrap, and after sign-out wipe.
+  Future<void> updatePresence();
+
   Future<void> end();
 }
 

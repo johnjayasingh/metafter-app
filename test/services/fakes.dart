@@ -400,6 +400,19 @@ class FakeProximityEngine implements ProximityEngine {
   @override
   Future<void> setIncognito(bool value) async => advertising.value = !value;
 
+  /// Last updatePresence call, for assertions.
+  ({ProfileCard? card, String? photo, bool visible})? presence;
+
+  @override
+  Future<void> updatePresence({
+    ProfileCard? card,
+    String? fullPhotoBase64,
+    required bool visible,
+  }) async {
+    presence = (card: card, photo: fullPhotoBase64, visible: visible);
+    if (!isRunning) advertising.value = visible && card != null;
+  }
+
   @override
   bool isNearby(String peerSub) => nearbySubs.contains(peerSub);
 

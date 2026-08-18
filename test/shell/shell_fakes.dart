@@ -97,6 +97,10 @@ class FakeSessionService implements SessionService {
     return null;
   }
 
+
+  @override
+  Future<void> updatePresence() async {}
+
   @override
   Future<void> end() async {
     // Not awaited: broadcast-subscription cancel futures do not complete

@@ -1,10 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:metafter/core/domain/models.dart';
 import 'package:metafter/core/services/envelope_router.dart';
 import 'package:metafter/core/services/inbound_handler.dart';
 import 'package:metafter/core/services/services.dart';
 import 'package:metafter/core/services/session_service_impl.dart';
 
 import 'fakes.dart';
+
+/// Let listener-triggered async work (updatePresence) settle.
+Future<void> pumpMicrotasks() =>
+    Future<void>.delayed(const Duration(milliseconds: 1));
 
 void main() {
   late FakeProximityEngine engine;
@@ -15,7 +20,8 @@ void main() {
 
   setUp(() {
     engine = FakeProximityEngine();
-    profile = FakeProfileRepository();
+    // A signed-in profile: passive presence requires one to exist.
+    profile = FakeProfileRepository(me: const MyProfile(sub: 'me', name: 'Me'));
     encounters = FakeEncounterRepository();
     settings = FakeSettingsRepository();
     final requests = FakeRequestRepository();
@@ -71,6 +77,43 @@ void main() {
     expect(profile.buildCardCalls, [true, false]);
     expect(engine.lastConfig?.myCard.photoBase64, 'tiny-photo');
     expect(engine.lastConfig?.fullPhotoBase64, 'full-photo');
+  });
+
+  test('passive presence: discoverable while idle unless incognito', () async {
+    // Profile exists (FakeProfileRepository default) + incognito off →
+    // advertising with NO session running.
+    await session.updatePresence();
+    expect(session.advertising.value, isTrue);
+    expect(engine.presence?.visible, isTrue);
+    expect(engine.presence?.card?.photoBase64, 'tiny-photo',
+        reason: 'presence card carries the small photo, like sessions');
+    expect(engine.presence?.photo, 'full-photo');
+
+    // Incognito is the one and only off switch.
+    await settings.setIncognitoScan(true);
+    await pumpMicrotasks();
+    expect(session.advertising.value, isFalse);
+
+    await settings.setIncognitoScan(false);
+    await pumpMicrotasks();
+    expect(session.advertising.value, isTrue);
+  });
+
+  test('ending a session falls back to passive presence', () async {
+    await session.updatePresence();
+    expect(await session.start(), isNull);
+    await session.end();
+    expect(session.state.value, isA<SessionIdle>());
+    expect(session.advertising.value, isTrue,
+        reason: 'the search ended; being discoverable did not');
+  });
+
+  test('presence goes dark when the profile is gone (sign-out)', () async {
+    await session.updatePresence();
+    expect(session.advertising.value, isTrue);
+    await profile.clear();
+    await session.updatePresence();
+    expect(session.advertising.value, isFalse);
   });
 
   test('ending the session stops driving the engine', () async {

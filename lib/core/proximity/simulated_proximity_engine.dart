@@ -125,6 +125,18 @@ class SimulatedProximityEngine implements ProximityEngine {
   }
 
   @override
+  Future<void> updatePresence({
+    ProfileCard? card,
+    String? fullPhotoBase64,
+    required bool visible,
+  }) async {
+    _presenceVisible = visible && card != null;
+    if (!_running) _advertising.value = _presenceVisible;
+  }
+
+  bool _presenceVisible = false;
+
+  @override
   Future<void> setIncognito(bool value) async {
     final config = _config;
     if (config == null || !_running) return;
@@ -136,7 +148,7 @@ class SimulatedProximityEngine implements ProximityEngine {
   Future<void> stopSession() async {
     _generation++;
     _running = false;
-    _advertising.value = false;
+    _advertising.value = _presenceVisible;
     for (final t in _timers) {
       t.cancel();
     }

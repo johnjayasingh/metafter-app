@@ -123,6 +123,16 @@ the bubble's edge → opens **Settings**. Below:
 - A **red glow gradient** rises from the bottom half.
 - Bottom-center: pull-up chevron (Lottie `pull-up.json`) → connection-requests sheet (§7).
 
+> **Model change (2026-08-18, product decision):** discoverability is now
+> **passive** — the app advertises (and serves the profile card over GATT)
+> the whole time it is alive, so others can find you even while you are not
+> searching. **Incognito is the only off switch.** The idle card therefore
+> reads **"You are discoverable"** (or "Incognito is on — others can't see
+> you"), and "Let's Go!" starts the *search* (scanning + radar), not
+> visibility. Ending a session returns to passive discoverability, not to
+> darkness. Advertising still ends when the app is killed (foreground-only,
+> as before).
+
 ### 4.2 Discoverable (Meet)
 Tapping **Let's Go!** starts a session: background animates **red→green
 gradient** (bottom half glows green), title in the strip becomes **"Meet"**.

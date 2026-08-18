@@ -166,6 +166,10 @@ Future<void> initAppServices({ValueListenable<bool>? simulated}) async {
   if (profile.profile.value != null) {
     // Signed-in user: bring the relay up in the background.
     unawaited(connectTransport());
+    // Passive discoverability: unless incognito, the app advertises from the
+    // moment it opens — others can find you even while you are not searching.
+    unawaited(session.updatePresence().catchError(
+        (Object e) => debugPrint('Presence bring-up failed: $e')));
   }
 }
 
@@ -182,6 +186,13 @@ Future<void> connectTransport() async {
     );
   } catch (e) {
     debugPrint('connectTransport failed (will rely on reconnect/backoff): $e');
+  }
+  // The signup flow calls this the moment the profile exists — the natural
+  // point to switch passive discoverability on for a brand-new account too.
+  try {
+    await services.session.updatePresence();
+  } catch (e) {
+    debugPrint('Presence bring-up failed: $e');
   }
 }
 
@@ -219,6 +230,13 @@ Future<void> wipeLocalData() async {
   await services.settings
       .load(); // repopulates defaults from the now-empty table
   await services.profile.clear(); // nulls the profile notifier
+  // Passive advertising must not outlive the account (profile is now null,
+  // so this goes dark).
+  try {
+    await services.session.updatePresence();
+  } catch (e) {
+    debugPrint('wipeLocalData: presence teardown failed: $e');
+  }
   _encounters?.refresh();
   _requests?.refresh();
   _connections?.refresh();

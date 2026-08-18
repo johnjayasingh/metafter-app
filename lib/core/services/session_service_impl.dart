@@ -30,7 +30,14 @@ class SessionServiceImpl implements SessionService {
         _settings = settings,
         _inbound = inbound,
         _router = router,
-        _now = now ?? DateTime.now;
+        _now = now ?? DateTime.now {
+    // Permanent subscriptions, deliberately NOT session-scoped:
+    //  * engine events — with passive presence, a connect request can arrive
+    //    over GATT while no session is running and must still be persisted;
+    //  * incognito — the switch now governs passive discoverability too.
+    _eventsSub = _engine.events.listen(_onPeerEvent);
+    _settings.incognitoScan.addListener(_onIncognitoChanged);
+  }
 
   final ProximityEngine _engine;
   final ProfileRepository _profile;
@@ -111,9 +118,32 @@ class SessionServiceImpl implements SessionService {
     });
 
     _peersSub = _engine.nearbyPeers.listen(_onNearby);
-    _eventsSub = _engine.events.listen(_onPeerEvent);
-    _settings.incognitoScan.addListener(_onIncognitoChanged);
     return null;
+  }
+
+  @override
+  Future<void> updatePresence() async {
+    // An active session owns the radio — its own config decides visibility.
+    if (_state.value is! SessionIdle) return;
+    final profile = _profile.profile.value;
+    final visible = profile != null && !_settings.incognitoScan.value;
+    try {
+      if (!visible) {
+        await _engine.updatePresence(card: null, visible: false);
+        return;
+      }
+      // Same two-size photo split as sessions: small on the card, full-size
+      // served separately for the background fetch.
+      final card = await _profile.buildCard(tinyPhoto: true);
+      final full = await _profile.buildCard();
+      await _engine.updatePresence(
+        card: card,
+        fullPhotoBase64: full.photoBase64,
+        visible: true,
+      );
+    } catch (e) {
+      debugPrint('SessionService: updatePresence failed: $e');
+    }
   }
 
   /// Visibility flipped mid-session: hand it to the engine and re-publish the
@@ -121,8 +151,12 @@ class SessionServiceImpl implements SessionService {
   /// incognito mode") instead of waiting for the next session.
   void _onIncognitoChanged() {
     final state = _state.value;
-    if (state is! SessionActive) return;
     final incognito = _settings.incognitoScan.value;
+    if (state is! SessionActive) {
+      // Idle: the switch drives passive presence directly.
+      unawaited(updatePresence());
+      return;
+    }
     if (state.incognito == incognito) return;
     _state.value = SessionActive(endsAt: state.endsAt, incognito: incognito);
     unawaited(_engine.setIncognito(incognito).catchError((Object e) {
@@ -132,13 +166,10 @@ class SessionServiceImpl implements SessionService {
 
   @override
   Future<void> end() async {
-    _settings.incognitoScan.removeListener(_onIncognitoChanged);
     _ticker?.cancel();
     _ticker = null;
     await _peersSub?.cancel();
     _peersSub = null;
-    await _eventsSub?.cancel();
-    _eventsSub = null;
     _lastSightingWrite.clear();
 
     try {
@@ -151,10 +182,16 @@ class SessionServiceImpl implements SessionService {
     _remaining.value = Duration.zero;
     _lastNearby = const [];
     if (!_nearbyCtrl.isClosed) _nearbyCtrl.add(const []);
+
+    // Back to passive discoverability (or darkness, if incognito/signed out).
+    await updatePresence();
   }
 
   Future<void> dispose() async {
+    _settings.incognitoScan.removeListener(_onIncognitoChanged);
     await end();
+    await _eventsSub?.cancel();
+    _eventsSub = null;
     await _nearbyCtrl.close();
     _state.dispose();
     _remaining.dispose();

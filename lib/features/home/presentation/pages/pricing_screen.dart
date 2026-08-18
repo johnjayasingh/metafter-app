@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/services/purchase_service.dart';
 
 /// Full-screen pricing page (opened from the Pro upgrade dialog "See other
 /// plans" link, or as the destination of "Get Started" / "Continue with Pro").
@@ -12,6 +13,23 @@ class PricingScreen extends StatefulWidget {
 }
 
 class _PricingScreenState extends State<PricingScreen> {
+  /// Launches the store purchase sheet, or explains why it can't.
+  Future<void> _purchase(String productId) async {
+    PurchaseService.instance.onError = (msg) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      }
+    };
+    final launched = await PurchaseService.instance.buy(productId);
+    if (!launched && mounted) {
+      // Store products not configured yet (or no store on this build).
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Purchases aren’t available yet on this build — coming soon.'),
+      ));
+    }
+  }
+
   bool _annual = true;
 
   @override
@@ -114,14 +132,8 @@ class _PricingScreenState extends State<PricingScreen> {
               'Priority chat & email support',
             ],
             ctaLabel: 'Get Started',
-            onCta: () {
-              // Purchase wiring (IAP) is out of scope this phase (§11.3).
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Purchases are coming soon.'),
-                ),
-              );
-            },
+            onCta: () => _purchase(
+                _annual ? 'metafter_pro_yearly' : 'metafter_pro_monthly'),
           ),
           const SizedBox(height: 16),
           _PlanCard(
@@ -135,13 +147,19 @@ class _PricingScreenState extends State<PricingScreen> {
               'Standard email support',
             ],
             ctaLabel: 'Get Started',
-            onCta: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Purchases are coming soon.'),
-                ),
-              );
-            },
+            onCta: () => _purchase(_annual
+                ? 'metafter_starter_yearly'
+                : 'metafter_starter_monthly'),
+          ),
+          const SizedBox(height: 24),
+          Center(
+            child: TextButton(
+              onPressed: () => PurchaseService.instance.restore(),
+              child: const Text(
+                'Restore purchases',
+                style: TextStyle(color: Color(0xFF8A8A8A)),
+              ),
+            ),
           ),
         ],
       ),

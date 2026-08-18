@@ -68,6 +68,14 @@ class FakeEncounterRepository implements EncounterRepository {
   }
 
   @override
+  Future<void> clearRequested(String requestId) async {
+    requested.removeWhere((_, rid) => rid == requestId);
+  }
+
+  @override
+  Future<String?> latestIdForPeer(String peerSub) async => null;
+
+  @override
   Future<String> recordSighting(NearbyPeer peer,
       {Duration mergeWindow = const Duration(minutes: 30)}) async {
     sightings.add(peer);
@@ -105,6 +113,21 @@ class FakeRequestRepository implements RequestRepository {
   Future<void> upsert(ConnectionRequest request) async {
     rows[request.id] = request;
   }
+
+  @override
+  Future<ConnectionRequest?> pendingOutgoingByPeer(String peerSub) async {
+    for (final r in rows.values) {
+      if (r.direction == RequestDirection.outgoing &&
+          r.status == RequestStatus.pending &&
+          r.peerSub == peerSub) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> delete(String id) async => rows.remove(id);
 
   @override
   Stream<List<ConnectionRequest>> watchIncomingPending() =>
@@ -145,6 +168,16 @@ class FakeMessageRepository implements MessageRepository {
   final List<ChatMessage> rows = [];
   final Map<String, Duration?> ttls = {};
   final Map<String, ProfileCard> threadCards = {};
+
+  /// Threads created without a message (ensureThread), newest last.
+  final List<String> emptyThreads = [];
+
+  @override
+  Future<void> ensureThread(String peerSub, ProfileCard card) async {
+    if (threadCards.containsKey(peerSub)) return;
+    threadCards[peerSub] = card;
+    emptyThreads.add(peerSub);
+  }
   final Set<String> readThreads = {};
   int sweepCalls = 0;
 

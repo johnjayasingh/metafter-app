@@ -61,6 +61,11 @@ class _NearbyPersonProfileScreenState extends State<NearbyPersonProfileScreen> {
     try {
       final conn = await AppServices.I.connections.byPeer(widget.card.sub);
       if (mounted && conn != null) setState(() => _connected = true);
+      // Persisted sent-state: without this, reopening the profile re-enabled
+      // Connect and a second tap fired a duplicate request.
+      final pending =
+          await AppServices.I.requests.pendingOutgoingByPeer(widget.card.sub);
+      if (mounted && pending != null) setState(() => _sent = true);
     } catch (_) {
       // Services not ready (tests) — keep the Connect CTA.
     }

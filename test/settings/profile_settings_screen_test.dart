@@ -119,11 +119,13 @@ void main() {
     expect(settings.distanceBudget.value, 5.0);
   });
 
-  testWidgets('share profile is a coming-soon stub', (tester) async {
+  testWidgets('share profile opens the system share sheet', (tester) async {
     await pump(tester);
     await tester.tap(find.text('Share Profile'));
     await tester.pump();
-    expect(find.text('Profile sharing is coming soon.'), findsOneWidget);
+    // share_plus talks to a platform channel that has no handler under test —
+    // the tap must simply not crash and must NOT show the old stub snackbar.
+    expect(find.text('Profile sharing is coming soon.'), findsNothing);
   });
 
   testWidgets('pro dialog reports purchases coming soon and links pricing',

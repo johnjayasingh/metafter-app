@@ -96,6 +96,12 @@ class InboundHandler {
         card: payload.responderCard,
         connectedAt: _now(),
       ));
+      // Mirror of ConnectionService.accept: the requester's side gets the
+      // chat thread the moment the acceptance lands (DESIGN_SPEC §7.2).
+      await _messages.ensureThread(
+        payload.responderCard.sub,
+        payload.responderCard,
+      );
     }
   }
 

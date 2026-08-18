@@ -1,4 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/data/mock_data.dart';
@@ -57,13 +59,45 @@ class _DiscoverHistoryScreenState extends State<DiscoverHistoryScreen> {
   bool get _chromeVisible =>
       !widget.embedded || (widget.fullChrome?.value ?? false);
 
+  /// Live connection/request state so every pill reflects reality: the old
+  /// pill keyed off the encounter's write-once sent_request_id, so a declined
+  /// request stayed "Requested" forever and an accepted one never read
+  /// "Connected".
+  Set<String> _connectedSubs = const {};
+  Map<String, RequestStatus> _outgoingStatus = const {};
+  StreamSubscription<Object?>? _connSub;
+  StreamSubscription<Object?>? _outgoingSub;
+
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     _day = DateTime(now.year, now.month, now.day);
     _stream = AppServices.I.encounters.watchDay(_day);
+    _connSub = AppServices.I.connections.watchAll().listen((conns) {
+      if (mounted) {
+        setState(() => _connectedSubs = {for (final c in conns) c.peerSub});
+      }
+    });
+    _outgoingSub = AppServices.I.requests.watchOutgoing().listen((reqs) {
+      if (mounted) {
+        setState(
+            () => _outgoingStatus = {for (final r in reqs) r.id: r.status});
+      }
+    });
     widget.fullChrome?.addListener(_onChrome);
+  }
+
+  _EncounterCta _ctaFor(Encounter e) {
+    if (e.card.sub.isNotEmpty && _connectedSubs.contains(e.card.sub)) {
+      return _EncounterCta.connected;
+    }
+    final id = e.sentRequestId;
+    if (id != null && _outgoingStatus[id] == RequestStatus.pending) {
+      return _EncounterCta.requested;
+    }
+    // Declined / failed / expired: offer Connect again.
+    return _EncounterCta.connect;
   }
 
   void _onChrome() {
@@ -72,6 +106,8 @@ class _DiscoverHistoryScreenState extends State<DiscoverHistoryScreen> {
 
   @override
   void dispose() {
+    _connSub?.cancel();
+    _outgoingSub?.cancel();
     widget.fullChrome?.removeListener(_onChrome);
     if (widget.gridMode == null) _gridMode.dispose();
     super.dispose();
@@ -207,7 +243,11 @@ class _DiscoverHistoryScreenState extends State<DiscoverHistoryScreen> {
                     // Demo content: prepend the prototype's sample timeline
                     // on today's page (display only — never persisted).
                     if (demo && _isToday) {
-                      rows = [...MockData.demoEncounters(), ...rows];
+                      rows = [...MockData.demoEncounters(), ...rows]
+                        // Keep newest-first once the two sources merge — the
+                        // sample rows carry older timestamps and used to pin
+                        // themselves above the real ones.
+                        ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen));
                     }
                     if (rows.isEmpty) return const _EmptyState();
                     // The grid/carousel view needs the full-screen chrome.
@@ -351,7 +391,7 @@ class _DiscoverHistoryScreenState extends State<DiscoverHistoryScreen> {
                   ),
                   if (showPill) ...[
                     const SizedBox(width: 8),
-                    _ConnectPill(encounter: e, onConnect: () => _connect(e)),
+                    _ConnectPill(cta: _ctaFor(e), onConnect: () => _connect(e)),
                   ],
                 ],
               );
@@ -525,20 +565,26 @@ class _DiscoverHistoryScreenState extends State<DiscoverHistoryScreen> {
             const Spacer(),
             SizedBox(
               height: 34,
-              child: e.sentRequestId != null
+              child: _ctaFor(e) != _EncounterCta.connect
                   ? Container(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF0F0F0),
+                        color: _ctaFor(e) == _EncounterCta.connected
+                            ? const Color(0xFFE8F3EC)
+                            : const Color(0xFFF0F0F0),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text(
-                        'Requested',
+                      child: Text(
+                        _ctaFor(e) == _EncounterCta.connected
+                            ? 'Connected'
+                            : 'Requested',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: Color(0xFF8A8A8A),
+                          color: _ctaFor(e) == _EncounterCta.connected
+                              ? const Color(0xFF1D6E4A)
+                              : const Color(0xFF8A8A8A),
                         ),
                       ),
                     )
@@ -767,29 +813,35 @@ class _SwipeDeckState extends State<_SwipeDeck> with TickerProviderStateMixin {
   }
 }
 
-// ─── Connect / Requested pill ─────────────────────────────────────────────────
+// ─── Connect / Requested / Connected pill ────────────────────────────────────
+
+/// What the encounter row's trailing pill should say right now.
+enum _EncounterCta { connect, requested, connected }
 
 class _ConnectPill extends StatelessWidget {
-  const _ConnectPill({required this.encounter, required this.onConnect});
+  const _ConnectPill({required this.cta, required this.onConnect});
 
-  final Encounter encounter;
+  final _EncounterCta cta;
   final VoidCallback onConnect;
 
   @override
   Widget build(BuildContext context) {
-    if (encounter.sentRequestId != null) {
+    if (cta != _EncounterCta.connect) {
+      final connected = cta == _EncounterCta.connected;
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: const Color(0xFFF0F0F0),
+          color: connected ? const Color(0xFFE8F3EC) : const Color(0xFFF0F0F0),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: const Text(
-          'Requested',
+        child: Text(
+          connected ? 'Connected' : 'Requested',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: Color(0xFF8A8A8A),
+            color: connected
+                ? const Color(0xFF1D6E4A)
+                : const Color(0xFF8A8A8A),
           ),
         ),
       );

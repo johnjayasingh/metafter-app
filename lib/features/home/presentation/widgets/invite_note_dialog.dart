@@ -41,6 +41,12 @@ Future<bool> sendConnectRequestFlow(
   if (!context.mounted) return false;
 
   switch (outcome) {
+    case SendRequestOutcome.alreadyRequested:
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('You already have a pending request to ${toCard.name}'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      return true; // the CTA should read Requested either way
     case SendRequestOutcome.sentNearby:
     case SendRequestOutcome.sentRelay:
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(

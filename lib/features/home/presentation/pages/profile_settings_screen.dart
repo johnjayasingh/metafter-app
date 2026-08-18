@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/data/mock_data.dart';
@@ -172,10 +173,17 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     );
   }
 
-  void _shareProfile() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Profile sharing is coming soon.')),
-    );
+  Future<void> _shareProfile() async {
+    final p = AppServices.I.profile.profile.value;
+    if (p == null) return;
+    final lines = [
+      p.name,
+      if (p.designation.isNotEmpty || p.company.isNotEmpty)
+        [p.designation, p.company].where((s) => s.isNotEmpty).join(' — '),
+      if (p.intro.isNotEmpty) p.intro,
+      'Met on MetAfter',
+    ];
+    await SharePlus.instance.share(ShareParams(text: lines.join('\n')));
   }
 
   /// Re-runs the face scan for a profile that never came back verified (the

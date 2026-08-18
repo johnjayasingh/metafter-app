@@ -99,9 +99,38 @@ class MessageServiceImpl implements MessageService {
         if (expiresInSec != null) 'expiresInSec': expiresInSec,
       },
     );
-    // On failure the bubble stays in `sending` — visible to the user and
-    // eligible for a future retry pass.
-    if (delivered) await _messages.setStatus(message.id, MessageStatus.sent);
+    await _messages.setStatus(
+      message.id,
+      delivered ? MessageStatus.sent : MessageStatus.failed,
+    );
+  }
+
+  @override
+  Future<void> resend(String peerSub, ChatMessage message) async {
+    final connection = await _connections.byPeer(peerSub);
+    if (connection == null) return;
+    await _messages.setStatus(message.id, MessageStatus.sending);
+    final now = _now();
+    final expiresInSec = message.expiresAt?.difference(now).inSeconds;
+    final delivered = await _deliver(
+      peerSub: peerSub,
+      knownXPub: connection.card.x25519Pub,
+      kind: EnvelopeKind.message,
+      plain: {
+        'from': _mySub(),
+        // Same messageId on purpose: the receiver's seen-message ledger
+        // dedupes, so a retry can never double-deliver.
+        'messageId': message.id,
+        'body': message.body,
+        'sentAt': message.sentAt.toUtc().toIso8601String(),
+        if (expiresInSec != null && expiresInSec > 0)
+          'expiresInSec': expiresInSec,
+      },
+    );
+    await _messages.setStatus(
+      message.id,
+      delivered ? MessageStatus.sent : MessageStatus.failed,
+    );
   }
 
   @override

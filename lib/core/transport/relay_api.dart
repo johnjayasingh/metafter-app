@@ -15,6 +15,21 @@ import 'transport_client.dart';
 class RelayApi {
   final ApiClient _api = ApiClient();
 
+  /// DELETE /v1/account — erase everything the cloud holds for this account:
+  /// the directory row (public keys + push token), every queued envelope, and
+  /// the Cognito user. Called while the session is still valid, before the
+  /// local wipe drops the credentials it needs.
+  Future<void> deleteAccount() async {
+    await _api.delete(ApiEndpoints.account);
+  }
+
+  /// POST /v1/iot/attach — attach the stage's IoT policy to my Cognito
+  /// identity. Required once per identity before the first MQTT connect can
+  /// authorize; idempotent thereafter.
+  Future<void> attachIotPolicy(String identityId) async {
+    await _api.post(ApiEndpoints.iotAttach, data: {'identityId': identityId});
+  }
+
   /// POST /v1/directory — publish/rotate my public key bundle + push token.
   Future<void> publishDirectory({
     required String edPub,

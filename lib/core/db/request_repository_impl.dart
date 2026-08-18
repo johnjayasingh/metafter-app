@@ -76,6 +76,24 @@ class RequestRepositoryImpl implements RequestRepository {
   }
 
   @override
+  Future<ConnectionRequest?> pendingOutgoingByPeer(String peerSub) async {
+    final rows = await _db.query(
+      'requests',
+      where: 'direction = ? AND status = ? AND peer_sub = ?',
+      whereArgs: [RequestDirection.outgoing.name, RequestStatus.pending.name, peerSub],
+      orderBy: 'created_at DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _fromRow(rows.first);
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    await _db.delete('requests', where: 'id = ?', whereArgs: [id]);
+    _notify();
+  }
+
+  @override
   Future<void> setStatus(String id, RequestStatus status) async {
     await _db.update(
       'requests',

@@ -23,6 +23,22 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
   final _draft = SignupDraft.instance;
   bool _running = false;
 
+  /// Set once a scan attempt failed with `isUnavailable` (no front camera,
+  /// simulator, SDK not linked on this platform). Reveals the skip path —
+  /// verification must gate the badge, never entry (DESIGN_SPEC §3.8).
+  bool _unavailable = false;
+
+  /// Liveness was unavailable — continue without a session. The verifying
+  /// screen renders its `skipped` state and the user can verify later from
+  /// profile settings.
+  void _skip() {
+    _draft.update(() {
+      _draft.livenessSessionId = null;
+      _draft.verificationPhotoKey = null;
+    });
+    context.push(AppRouter.signupVerifying);
+  }
+
   Future<void> _startScan() async {
     if (_running) return;
     setState(() => _running = true);
@@ -40,13 +56,16 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
       context.push(AppRouter.signupVerifying);
     } on FaceLivenessException catch (e) {
       if (!mounted) return;
-      setState(() => _running = false);
+      setState(() {
+        _running = false;
+        if (e.isUnavailable) _unavailable = true;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             e.isUnavailable
-                ? 'Face scan isn’t available on this device. Try again on a '
-                      'device with a working front camera.'
+                ? 'Face scan isn’t available on this device — you can skip '
+                      'for now and verify later from your profile.'
                 : 'Face scan didn’t complete: ${e.message}',
           ),
         ),
@@ -69,11 +88,28 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
         'We’ll run a quick face scan and match it with your profile photo to '
         'confirm your identity.',
       ),
-      // The face scan is mandatory — there is no "skip for now" path, so the
-      // verifying screen always has a liveness session to resolve.
-      bottomButton: MetafterPrimaryButton(
-        label: _running ? 'Starting…' : 'Start face scan',
-        onPressed: _running ? null : _startScan,
+      // The scan is strongly encouraged but must never trap the user: once a
+      // device reports liveness unavailable, a skip path appears (the
+      // verifying screen resolves a null session as its `skipped` state).
+      bottomButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MetafterPrimaryButton(
+            label: _running ? 'Starting…' : 'Start face scan',
+            onPressed: _running ? null : _startScan,
+          ),
+          if (_unavailable)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: TextButton(
+                onPressed: _skip,
+                child: const Text(
+                  'Skip for now — verify later',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
+            ),
+        ],
       ),
       child: Column(
         children: [

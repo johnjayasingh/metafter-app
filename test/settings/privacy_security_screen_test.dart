@@ -10,7 +10,7 @@ void main() {
   late FakeSettingsRepository settings;
 
   Future<void> pump(WidgetTester tester) async {
-    // Tall phone viewport so all eight switch rows fit without scrolling.
+    // Tall phone viewport so all seven switch rows fit without scrolling.
     tester.view.physicalSize = const Size(800, 1500);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -35,13 +35,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('renders all eight privacy switches and the fixed header',
+  testWidgets('renders all seven privacy switches and the fixed header',
       (tester) async {
     await pump(tester);
     expect(find.text('PRIVACY PREFERENCES'), findsOneWidget);
     for (final label in const [
       'Read Receipts',
-      'Typing Indicator',
       'Video Call',
       'Audio Call',
       'Disappearing Messages',
@@ -52,7 +51,9 @@ void main() {
       await tester.ensureVisible(find.text(label));
       expect(find.text(label), findsOneWidget);
     }
-    expect(find.byType(Switch), findsNWidgets(8));
+    // Typing Indicator was removed: the toggle governed a feature that
+    // does not exist (no typing events are ever sent or rendered).
+    expect(find.byType(Switch), findsNWidgets(7));
   });
 
   testWidgets('switches write through to the settings repository',
@@ -62,9 +63,6 @@ void main() {
     expect(settings.readReceipts.value, isTrue);
     await flip(tester, 'Read Receipts');
     expect(settings.readReceipts.value, isFalse);
-
-    await flip(tester, 'Typing Indicator');
-    expect(settings.typingIndicator.value, isFalse);
 
     await flip(tester, 'Video Call');
     expect(settings.allowVideoCall.value, isFalse);

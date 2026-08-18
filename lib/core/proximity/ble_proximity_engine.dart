@@ -355,18 +355,48 @@ class BleProximityEngine implements ProximityEngine {
 
   @override
   Stream<RangeSample> range(String peerSub) {
-    // Per-sighting meters for this peer, ending when the peer drops out of
-    // the nearby list for good.
-    final meters = _nearbyCtrl.stream
-        .map((peers) {
-          for (final p in peers) {
-            if (p.card?.sub == peerSub) return p.meters;
-          }
-          return null;
-        })
-        .where((m) => m != null)
-        .cast<double>();
-    return DirectionEstimator(meters: meters).stream;
+    // Per-sighting meters for this peer. The stream must actually END when
+    // the peer is gone: Find Person's "Signal lost / Retry" state triggers on
+    // stream completion, and the old filter simply went quiet forever — the
+    // arrow froze at the last bearing and the retry UI was unreachable.
+    final meters = StreamController<double>();
+    var sawPeer = false;
+    Timer? silence;
+    late final StreamSubscription<List<NearbyPeer>> sub;
+
+    void lost() {
+      if (!meters.isClosed) meters.close();
+      sub.cancel();
+    }
+
+    void arm() {
+      silence?.cancel();
+      // No sighting for 2× the peer TTL — the sweep has evicted them and
+      // nothing new is arriving. Declare the signal lost.
+      silence = Timer(_peerTtl * 2, lost);
+    }
+
+    sub = _nearbyCtrl.stream.listen((peers) {
+      double? m;
+      for (final p in peers) {
+        if (p.card?.sub == peerSub) m = p.meters;
+      }
+      if (m != null) {
+        sawPeer = true;
+        arm();
+        if (!meters.isClosed) meters.add(m);
+      } else if (sawPeer) {
+        // Present a moment ago, evicted now (TTL sweep emits the shrunken
+        // list) — end immediately rather than waiting out the timer.
+        lost();
+      }
+    }, onDone: lost);
+    arm();
+    meters.onCancel = () {
+      silence?.cancel();
+      sub.cancel();
+    };
+    return DirectionEstimator(meters: meters.stream).stream;
   }
 
   @override
@@ -991,6 +1021,9 @@ class BleProximityEngine implements ProximityEngine {
       if (card != null) {
         peer.card = card;
         peer.verified = card.verified;
+        // Mood rides in the card now — peers stop defaulting to networking
+        // red the moment the read lands.
+        peer.mood = card.mood ?? MoodRing.networking;
         _cardByEid[peer.eid] = card;
         if (card.sub.isNotEmpty) _subToEid[card.sub] = peer.eid;
         if (_running && gen == _generation) {

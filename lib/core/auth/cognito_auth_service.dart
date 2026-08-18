@@ -14,11 +14,16 @@ class AwsSessionCredentials {
     required this.accessKeyId,
     required this.secretAccessKey,
     required this.sessionToken,
+    this.identityId,
   });
 
   final String accessKeyId;
   final String secretAccessKey;
   final String sessionToken;
+
+  /// Cognito Identity-Pool IdentityId (`ap-south-1:guid`) these credentials
+  /// were minted for — the target the backend attaches the IoT policy to.
+  final String? identityId;
 }
 
 /// Passwordless phone-OTP auth against the Cognito User Pool using the
@@ -180,6 +185,7 @@ class CognitoAuthService {
       accessKeyId: creds.accessKeyId!,
       secretAccessKey: creds.secretAccessKey!,
       sessionToken: creds.sessionToken!,
+      identityId: creds.userIdentityId,
     );
   }
 

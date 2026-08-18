@@ -1,3 +1,5 @@
+import 'package:amazon_cognito_identity_dart_2/cognito.dart'
+    show CognitoClientException;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -88,28 +90,43 @@ class ApiClient {
       _log('📦 ERROR DATA: ${error.response?.data}');
     }
 
-    // Handle auth failure on 401. Cognito's getSession() already refreshes
-    // silently, so a 401 means the session is genuinely invalid/expired.
-    // Try one forced re-fetch of the ID token and retry the request once;
-    // if that still yields no valid token, time the session out.
+    // Handle auth failure on 401: one forced re-fetch of the ID token and a
+    // single retry. The session-timeout path (sign-out + LOCAL DATA WIPE on a
+    // local-first app) fires only on a DEFINITIVE rejection — getSession()
+    // completing and reporting the session gone. A thrown error here is
+    // usually a flaky network mid-refresh; wiping on it destroyed every
+    // message and connection on the device over a dropped packet.
     if (error.response?.statusCode == 401 && !_retriedAuth) {
       _retriedAuth = true;
+      String? token;
+      var definitiveRejection = false;
       try {
-        final token = await _auth.idToken();
-        if (token != null && token.isNotEmpty) {
+        token = await _auth.idToken();
+        // Completed and returned nothing: no signed-in user or the refresh
+        // token was rejected — genuinely signed out.
+        definitiveRejection = token == null || token.isEmpty;
+      } on CognitoClientException catch (e) {
+        definitiveRejection = e.code == 'NotAuthorizedException';
+      } catch (_) {
+        // Transient (network mid-refresh) — surface the 401, keep the data.
+      }
+      if (token != null && token.isNotEmpty) {
+        try {
           error.requestOptions.headers['Authorization'] = 'Bearer $token';
           final response = await _dio.fetch(error.requestOptions);
           _retriedAuth = false;
           return handler.resolve(response);
+        } catch (_) {
+          // retry failed — fall through without timing out the session
         }
-      } catch (_) {
-        // fall through to session timeout
       }
       _retriedAuth = false;
-      _log('❌ No valid Cognito session. Session timeout.');
-      await _auth.signOut();
-      if (onSessionTimeout != null) {
-        onSessionTimeout!();
+      if (definitiveRejection) {
+        _log('❌ No valid Cognito session. Session timeout.');
+        await _auth.signOut();
+        if (onSessionTimeout != null) {
+          onSessionTimeout!();
+        }
       }
     }
 

@@ -55,6 +55,19 @@ class FakeEncounterRepository implements EncounterRepository {
   }
 
   @override
+  Future<void> clearRequested(String requestId) async {
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].sentRequestId == requestId) {
+        rows[i] = rows[i].copyWith(clearSentRequestId: true);
+      }
+    }
+    notify();
+  }
+
+  @override
+  Future<String?> latestIdForPeer(String peerSub) async => null;
+
+  @override
   Future<String> recordSighting(NearbyPeer peer,
       {Duration mergeWindow = const Duration(minutes: 30)}) async {
     return 'enc-${rows.length}';
@@ -86,9 +99,14 @@ class FakeRequestRepository implements RequestRepository {
   Stream<int> watchIncomingPendingCount() =>
       watchIncomingPending().map((l) => l.length);
 
+  List<ConnectionRequest> _outgoing() => rows.values
+      .where((r) => r.direction == RequestDirection.outgoing)
+      .toList();
+
   @override
   Stream<List<ConnectionRequest>> watchOutgoing() async* {
-    yield const [];
+    yield _outgoing();
+    yield* _changes.stream.map((_) => _outgoing());
   }
 
   @override
@@ -99,6 +117,21 @@ class FakeRequestRepository implements RequestRepository {
     rows[request.id] = request;
     notify();
   }
+
+  @override
+  Future<ConnectionRequest?> pendingOutgoingByPeer(String peerSub) async {
+    for (final r in rows.values) {
+      if (r.direction == RequestDirection.outgoing &&
+          r.status == RequestStatus.pending &&
+          r.peerSub == peerSub) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> delete(String id) async => rows.remove(id);
 
   @override
   Future<void> setStatus(String id, RequestStatus status) async {
@@ -137,7 +170,20 @@ class FakeConnectionService implements ConnectionService {
     final sent = outcome == SendRequestOutcome.sentNearby ||
         outcome == SendRequestOutcome.sentRelay;
     if (sent && encounterId != null) {
-      await encounters.markRequested(encounterId, 'req-${sendCalls.length}');
+      final id = 'req-${sendCalls.length}';
+      // Mirror the real service: the pill reads the REQUEST row's live
+      // status (not the write-once encounter column), so the fake must
+      // create the pending outgoing row too.
+      await requests.upsert(ConnectionRequest(
+        id: id,
+        direction: RequestDirection.outgoing,
+        peerSub: toCard.sub,
+        card: toCard,
+        note: note,
+        status: RequestStatus.pending,
+        createdAt: DateTime.now(),
+      ));
+      await encounters.markRequested(encounterId, id);
     }
     return outcome;
   }
@@ -196,6 +242,12 @@ class StubProfileRepository implements ProfileRepository {
 }
 
 class StubConnectionRepository implements ConnectionRepository {
+  /// Connections visible to the Discover pill's connected state.
+  final List<Connection> rows = [];
+
+  @override
+  Stream<List<Connection>> watchAll() => Stream.value(List.of(rows));
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       super.noSuchMethod(invocation);

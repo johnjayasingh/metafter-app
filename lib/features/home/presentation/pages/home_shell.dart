@@ -1562,7 +1562,10 @@ class _DiscoverCard extends StatelessWidget {
     int pending,
     bool reduceMotion,
   ) {
-    return Column(
+    // LayoutBuilder + scroll for the same reason as the idle card: in
+    // landscape the fixed spacings below exceed the card height and the
+    // column overflowed by ~36 px.
+    final column = Column(
       children: [
         Expanded(
           child: ValueListenableBuilder<double>(
@@ -1601,6 +1604,21 @@ class _DiscoverCard extends StatelessWidget {
         ),
         SizedBox(height: MediaQuery.of(context).padding.bottom + 14),
       ],
+    );
+    return LayoutBuilder(
+      builder: (context, c) => SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: c.maxHeight),
+          child: SizedBox(
+            // The radar's Expanded needs a bounded height inside the scroll
+            // view; give the content exactly the viewport (scrolling only
+            // engages when the viewport is shorter than the fixed chrome).
+            height: math.max(c.maxHeight, 520),
+            child: column,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1951,8 +1969,38 @@ class _MeetRadarState extends State<_MeetRadar> with TickerProviderStateMixin {
   /// peer (≈64-wide bubble, plus its distance chip) underneath it, invisible.
   /// 0.70 keeps even a zero-distance bubble — chip included — orbiting outside
   /// the avatar's edge at every angle.
+  /// Hash-preferred angle, then declumped: peers whose hashes land close
+  /// together used to stack in one quadrant, bubbles overlapping. Peers are
+  /// spread so neighbours sit at least a bubble-width of arc apart, keeping
+  /// each peer's angle stable across rebuilds (ordered by displayKey, not by
+  /// arrival) so declumping never makes bubbles swap places.
   Alignment _alignmentFor(NearbyPeer p) {
-    final angle = (p.displayKey.hashCode % 360) * math.pi / 180.0;
+    final all = <String>[
+      ..._peers.keys,
+      for (final k in _leaving.keys)
+        if (!_peers.containsKey(k)) k,
+    ]..sort();
+    final n = all.length;
+    var angle = (p.displayKey.hashCode % 360) * math.pi / 180.0;
+    if (n > 1) {
+      // Even spacing around the full circle, anchored at the first peer's
+      // preferred angle and assigned in preferred-angle order. A pure
+      // "push apart" pass wraps past 360° back into the first bubble's slot;
+      // even slots can never collide, and the assignment stays stable for a
+      // given peer set so bubbles don't swap as others come and go.
+      final prefs = [
+        for (final k in all) (k, (k.hashCode % 360) * math.pi / 180.0),
+      ]..sort(
+          (a, b) => a.$2 != b.$2 ? a.$2.compareTo(b.$2) : a.$1.compareTo(b.$1));
+      final base = prefs.first.$2;
+      final slot = 2 * math.pi / n;
+      for (var i = 0; i < prefs.length; i++) {
+        if (prefs[i].$1 == p.displayKey) {
+          angle = base + i * slot;
+          break;
+        }
+      }
+    }
     final frac = (p.meters / math.max(widget.maxMeters, 0.1)).clamp(0.0, 1.0);
     final r = 0.70 + 0.26 * frac;
     return Alignment(math.cos(angle) * r, math.sin(angle) * r * 0.85);

@@ -21,6 +21,7 @@ import '../db/request_repository_impl.dart';
 import '../db/seen_message_store.dart';
 import '../db/settings_repository_impl.dart';
 import '../proximity/ble_proximity_engine.dart';
+import '../transport/relay_api.dart';
 import '../proximity/proximity_engine.dart';
 import '../proximity/simulated_proximity_engine.dart';
 import '../proximity/switchable_proximity_engine.dart';
@@ -128,33 +129,40 @@ Future<void> initAppServices({ValueListenable<bool>? simulated}) async {
     connections: connections,
     encounters: encounters,
     settings: settings,
+    messages: messages,
   );
 
-  AppServices.install(AppServices(
-    profile: profile,
-    encounters: encounters,
-    requests: requests,
-    connections: connections,
-    messages: messages,
-    settings: settings,
-    engine: engine,
-    transport: transport,
-    session: session,
-    connection: connection,
-    messaging: messaging,
-  ));
+  AppServices.install(
+    AppServices(
+      profile: profile,
+      encounters: encounters,
+      requests: requests,
+      connections: connections,
+      messages: messages,
+      settings: settings,
+      engine: engine,
+      transport: transport,
+      session: session,
+      connection: connection,
+      messaging: messaging,
+    ),
+  );
 
   _router = router..start();
   _messaging = messaging..start();
 
   // 5. Housekeeping + transport.
-  unawaited(encounters
-      .sweepOlderThan(const Duration(days: 30))
-      .catchError((Object e) => debugPrint('Encounter sweep failed: $e')));
+  unawaited(
+    encounters
+        .sweepOlderThan(const Duration(days: 30))
+        .catchError((Object e) => debugPrint('Encounter sweep failed: $e')),
+  );
   // Bound the replay ledger to the freshness window (finding [0]).
-  unawaited(seen
-      .pruneBefore(DateTime.now().subtract(const Duration(days: 7)))
-      .catchError((Object e) => debugPrint('Seen-ledger prune failed: $e')));
+  unawaited(
+    seen
+        .pruneBefore(DateTime.now().subtract(const Duration(days: 7)))
+        .catchError((Object e) => debugPrint('Seen-ledger prune failed: $e')),
+  );
   if (profile.profile.value != null) {
     // Signed-in user: bring the relay up in the background.
     unawaited(connectTransport());
@@ -201,9 +209,15 @@ Future<void> wipeLocalData() async {
     await AppDatabase.clearAllData(db);
   }
   await CryptoService.instance.wipe();
+  // Immediately mint fresh key material: everything downstream (buildCard,
+  // connectTransport, the BLE engine) assumes CryptoService.isInitialized, and
+  // a wipe that leaves it uninitialized broke every subsequent signup until
+  // the process was killed — the next account silently had no keys.
+  await CryptoService.instance.init();
 
   // Reset in-memory state so existing listeners re-emit an empty world.
-  await services.settings.load(); // repopulates defaults from the now-empty table
+  await services.settings
+      .load(); // repopulates defaults from the now-empty table
   await services.profile.clear(); // nulls the profile notifier
   _encounters?.refresh();
   _requests?.refresh();
@@ -233,6 +247,27 @@ Future<void> signOutAndWipe() async {
     ?SignupDraft.instance.photoPath,
     ?SignupDraft.instance.selfiePath,
   ];
+
+  // Cloud erasure FIRST, while the Cognito session is still valid: the
+  // "delete everything" dialog promises exactly this, and without the call
+  // the directory row (public keys, push token), any queued envelopes, and
+  // the Cognito user itself all lived on after "Delete & Log Out".
+  try {
+    await RelayApi().deleteAccount();
+  } catch (e) {
+    // Best-effort: offline deletion still wipes the device; the cloud row
+    // expires via the mailbox TTL and the next signup overwrites directory.
+    debugPrint('signOutAndWipe: cloud account deletion failed: $e');
+  }
+
+  // Tear the relay down so the next account in this process cannot inherit
+  // this user's MQTT inbox subscription (connect() is idempotent and would
+  // otherwise keep the old socket).
+  try {
+    if (AppServices.isReady) await AppServices.I.transport.disconnect();
+  } catch (e) {
+    debugPrint('signOutAndWipe: transport disconnect failed: $e');
+  }
 
   try {
     await wipeLocalData();

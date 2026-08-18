@@ -25,6 +25,13 @@ class ThreadMeta {
 }
 
 class ReactiveMessageRepository implements MessageRepository {
+  final Map<String, ProfileCard> ensuredThreads = {};
+
+  @override
+  Future<void> ensureThread(String peerSub, ProfileCard card) async {
+    ensuredThreads[peerSub] = card;
+  }
+
   final List<ChatMessage> messages = [];
   final Map<String, ThreadMeta> threads = {};
   final Set<String> readThreads = {};
@@ -214,6 +221,9 @@ class RecordingMessageService implements MessageService {
 
   @override
   bool isPeerNearby(String peerSub) => nearbySubs.contains(peerSub);
+
+  @override
+  Future<void> resend(String peerSub, ChatMessage message) async {}
 }
 
 class FakeSessionService implements SessionService {

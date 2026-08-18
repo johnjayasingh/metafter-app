@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,6 +7,7 @@ import 'core/config/environment_config.dart';
 import 'core/data/mock_data.dart';
 import 'core/network/api_client.dart';
 import 'core/routes/app_router.dart';
+import 'core/widgets/session_timeout_dialog.dart';
 import 'core/services/app_services.dart';
 import 'core/services/bootstrap_services.dart';
 import 'core/theme/app_theme.dart';
@@ -39,6 +42,15 @@ Future<void> bootstrap({
     // be installed yet if a timeout fires mid-bootstrap.
     if (AppServices.isReady) await wipeLocalData();
     AppRouter.router.go(AppRouter.signupBasics);
+    // Tell the user why they landed back on signup — silently dumping them
+    // there read as a crash.
+    final ctx = navigatorKey.currentContext;
+    if (ctx != null && ctx.mounted) {
+      unawaited(showDialog<void>(
+        context: ctx,
+        builder: (_) => const SessionTimeoutDialog(),
+      ));
+    }
   };
 
   // Restore any previously-persisted signup draft (keeps the user signed
@@ -90,6 +102,20 @@ class MetafterApp extends StatelessWidget {
       debugShowCheckedModeBanner: debugBanner,
       theme: AppTheme.lightTheme,
       routerConfig: AppRouter.router,
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        // Accessibility "Larger Text": scale all type by 15%. Applied here so
+        // every route inherits it; the switch previously changed nothing.
+        if (!AppServices.isReady) return child;
+        return ValueListenableBuilder<bool>(
+          valueListenable: AppServices.I.settings.largerText,
+          builder: (context, larger, _) => MediaQuery.withClampedTextScaling(
+            minScaleFactor: larger ? 1.15 : 1.0,
+            maxScaleFactor: larger ? 1.3 : 1.0,
+            child: child,
+          ),
+        );
+      },
     );
   }
 }

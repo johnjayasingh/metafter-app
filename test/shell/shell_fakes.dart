@@ -150,6 +150,9 @@ class FakeMessageService implements MessageService {
 
   @override
   Future<void> send(String peerSub, String body) async {}
+
+  @override
+  Future<void> resend(String peerSub, ChatMessage message) async {}
 }
 
 /// Builds an AppServices graph entirely from fakes and installs it as

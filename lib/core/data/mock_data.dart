@@ -99,13 +99,12 @@ class MockData {
           lastSeen: seen,
           meters: 2,
         );
+    // One row per person. The prototype repeated these to fill the scroll,
+    // but on a device the repeats read as a data bug, not filler.
     return [
       e('e1', 'Koby Stone', 'SVP Engineering', 'InnoVision', at(16, 28)),
       e('e2', 'Luna Ray', 'Head of Marketing', 'MarketVerse', at(16, 24)),
       e('e3', 'Owen Hill', 'VP, Sales', 'SaleSail', at(16, 22)),
-      e('e4', 'Koby Stone', 'SVP Engineering', 'InnoVision', at(16, 18)),
-      e('e5', 'Luna Ray', 'Head of Marketing', 'MarketVerse', at(16, 12)),
-      e('e6', 'Owen Hill', 'VP, Sales', 'SaleSail', at(16, 10)),
     ];
   }
 
@@ -121,15 +120,14 @@ class MockData {
           lastMessageAt: now.subtract(Duration(hours: hoursAgo)),
           lastFromMe: fromMe,
         );
+    // One row per person (see demoEncounters — the prototype's repeats
+    // looked like duplicated data on a real phone).
     return [
       t('p1', 'Candice Wue', "Okay, Let's Go.", 3, fromMe: true),
       t('p2', 'Zahir Mays', 'Whats the plan', 6, fromMe: true),
       t('p3', 'Rane Wells', 'Meet you there at 7?', 12),
       t('p4', 'Sophia Ramirez', "Don't forget the keys", 18),
       t('p5', 'Jasmine', 'How are you?', 22),
-      t('p6', 'Candice Wue', "Okay, Let's Go.", 3, fromMe: true),
-      t('p7', 'Zahir Mays', 'Whats the plan', 6, fromMe: true),
-      t('p8', 'Rane Wells', 'Meet you there at 7?', 12),
     ];
   }
 

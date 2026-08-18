@@ -57,6 +57,9 @@ class FakeMessageService implements MessageService {
   Future<void> send(String peerSub, String body) async {}
 
   @override
+  Future<void> resend(String peerSub, ChatMessage message) async {}
+
+  @override
   Future<void> react(String peerSub, String messageId, String? emoji) async {}
 
   @override

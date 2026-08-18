@@ -54,6 +54,7 @@ class ProfileCard {
     this.photoBase64,
     this.ed25519Pub,
     this.x25519Pub,
+    this.mood,
   });
 
   /// Stable account id (Cognito sub). Empty for cards captured before any
@@ -73,6 +74,11 @@ class ProfileCard {
   /// Base64 public keys. Needed to verify signatures / encrypt to this peer.
   final String? ed25519Pub;
   final String? x25519Pub;
+
+  /// The mood ring the person was broadcasting when this card was captured.
+  /// Carried by name so builds with a different enum order stay compatible;
+  /// null on cards from builds that predate mood-over-BLE.
+  final MoodRing? mood;
 
   /// "UI/UX Designer – Techinorm" style line used across the designs.
   String get titleLine => [
@@ -97,6 +103,7 @@ class ProfileCard {
     String? photoBase64,
     String? ed25519Pub,
     String? x25519Pub,
+    MoodRing? mood,
   }) =>
       ProfileCard(
         sub: sub ?? this.sub,
@@ -109,6 +116,7 @@ class ProfileCard {
         photoBase64: photoBase64 ?? this.photoBase64,
         ed25519Pub: ed25519Pub ?? this.ed25519Pub,
         x25519Pub: x25519Pub ?? this.x25519Pub,
+        mood: mood ?? this.mood,
       );
 
   Map<String, dynamic> toJson() => {
@@ -122,6 +130,7 @@ class ProfileCard {
         if (photoBase64 != null) 'photo': photoBase64,
         if (ed25519Pub != null) 'edPub': ed25519Pub,
         if (x25519Pub != null) 'xPub': x25519Pub,
+        if (mood != null) 'mood': mood!.name,
       };
 
   static ProfileCard fromJson(Map<String, dynamic> j) => ProfileCard(
@@ -135,6 +144,9 @@ class ProfileCard {
         photoBase64: j['photo'] as String?,
         ed25519Pub: j['edPub'] as String?,
         x25519Pub: j['xPub'] as String?,
+        mood: MoodRing.values
+            .cast<MoodRing?>()
+            .firstWhere((m) => m!.name == j['mood'], orElse: () => null),
       );
 
   String encode() => jsonEncode(toJson());
@@ -235,6 +247,7 @@ class Encounter {
     double? meters,
     ProfileCard? card,
     String? sentRequestId,
+    bool clearSentRequestId = false,
   }) =>
       Encounter(
         id: id,
@@ -243,7 +256,9 @@ class Encounter {
         firstSeen: firstSeen,
         lastSeen: lastSeen ?? this.lastSeen,
         meters: meters ?? this.meters,
-        sentRequestId: sentRequestId ?? this.sentRequestId,
+        sentRequestId: clearSentRequestId
+            ? null
+            : (sentRequestId ?? this.sentRequestId),
       );
 }
 
@@ -303,7 +318,15 @@ class Connection {
 // Messaging
 // ---------------------------------------------------------------------------
 
-enum MessageStatus { sending, sent, delivered, read }
+enum MessageStatus {
+  sending,
+  sent,
+  delivered,
+  read,
+
+  /// Neither BLE nor the relay took it — the bubble offers a retry.
+  failed,
+}
 
 class ChatMessage {
   const ChatMessage({

@@ -54,6 +54,9 @@ class RelayTransportClient implements TransportClient {
   /// only runs while set.
   bool _wantConnected = false;
 
+  /// IdentityId the IoT policy was last attached to in this process.
+  String? _attachedIdentityId;
+
   /// Whether this flavor has a live MQTT channel at all.
   bool get _mailboxPollingOnly => EnvironmentConfig.iotEndpoint.isEmpty;
 
@@ -187,6 +190,22 @@ class RelayTransportClient implements TransportClient {
       return false;
     }
     if (creds == null || sub == null) return false;
+
+    // AWS IoT authorizes a Cognito identity only when an IoT policy is
+    // attached to it (evaluated in addition to the identity-pool role
+    // policy). Without this attach, every MQTT connect is rejected and the
+    // relay silently degrades to a single mailbox drain per app launch.
+    // Once per identity per process is enough; failures fall through to the
+    // connect attempt, whose own failure path already schedules a retry.
+    final identityId = creds.identityId;
+    if (identityId != null && _attachedIdentityId != identityId) {
+      try {
+        await _api.attachIotPolicy(identityId);
+        _attachedIdentityId = identityId;
+      } catch (e) {
+        debugPrint('RelayTransport: iot policy attach failed: $e');
+      }
+    }
 
     final url = _signedWssUrl(creds);
     final clientId = '$sub-${_random.nextInt(1 << 32)}';

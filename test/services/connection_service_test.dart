@@ -17,6 +17,7 @@ void main() {
   late FakeConnectionRepository connections;
   late FakeEncounterRepository encounters;
   late FakeSettingsRepository settings;
+  late FakeMessageRepository messages;
   late ConnectionServiceImpl service;
 
   final t0 = DateTime(2026, 7, 7, 12);
@@ -30,6 +31,7 @@ void main() {
     connections = FakeConnectionRepository();
     encounters = FakeEncounterRepository();
     settings = FakeSettingsRepository();
+    messages = FakeMessageRepository();
     idCounter = 0;
     service = ConnectionServiceImpl(
       engine: engine,
@@ -39,6 +41,7 @@ void main() {
       connections: connections,
       encounters: encounters,
       settings: settings,
+      messages: messages,
       codec: EnvelopeCodec(
         signer: (json) async => 'fake-sig',
         sealer: (xPub, json) async => const SealedBox(
@@ -156,12 +159,27 @@ void main() {
       expect(outcome, SendRequestOutcome.sentRelay);
     });
 
-    test('no keys anywhere -> failed, row stays pending', () async {
+    test('no keys anywhere -> failed, attempt rolled back', () async {
       final outcome = await service.sendRequest(
           toCard: card('bob', edPub: null, xPub: null));
 
       expect(outcome, SendRequestOutcome.failed);
-      expect(requests.rows.values.single.status, RequestStatus.pending);
+      // A send that never left the device is rolled back: no stuck
+      // "Requested" pill and no consumed quota slot.
+      expect(requests.rows, isEmpty);
+    });
+
+    test('second request to the same peer is deduplicated', () async {
+      expect(await service.sendRequest(toCard: card('bob')),
+          SendRequestOutcome.sentRelay);
+      expect(await service.sendRequest(toCard: card('bob')),
+          SendRequestOutcome.alreadyRequested);
+      expect(
+        requests.rows.values
+            .where((r) => r.direction == RequestDirection.outgoing)
+            .length,
+        1,
+      );
     });
 
     test('relay deposit rejected -> failed', () async {

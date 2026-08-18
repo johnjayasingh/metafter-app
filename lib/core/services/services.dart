@@ -63,6 +63,10 @@ enum SendRequestOutcome {
   /// Delivered device-to-device over BLE.
   sentNearby,
 
+  /// A pending request to this person already exists — nothing new was sent
+  /// (and no quota was consumed).
+  alreadyRequested,
+
   /// Peer out of range — E2E envelope deposited with the relay.
   sentRelay,
 
@@ -113,6 +117,9 @@ abstract class MessageService {
   /// Encrypt + deliver (BLE when nearby, relay otherwise), persist locally,
   /// honouring the thread's disappearing TTL.
   Future<void> send(String peerSub, String body);
+
+  /// Re-deliver a message whose send failed (same id — the receiver dedupes).
+  Future<void> resend(String peerSub, ChatMessage message);
 
   /// Set/clear an emoji reaction and propagate it to the peer.
   Future<void> react(String peerSub, String messageId, String? emoji);

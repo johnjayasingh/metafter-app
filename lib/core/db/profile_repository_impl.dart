@@ -107,6 +107,8 @@ class ProfileRepositoryImpl implements ProfileRepository {
       intro: p.intro,
       verified: p.verified,
       photoBase64: await _thumbnail(p.photoPath, tiny: tinyPhoto),
+      // Broadcast the live mood ring — peers colour the radar bubble with it.
+      mood: _settings.mood.value,
       ed25519Pub: crypto.isInitialized ? crypto.ed25519PubB64 : null,
       x25519Pub: crypto.isInitialized ? crypto.x25519PubB64 : null,
     );

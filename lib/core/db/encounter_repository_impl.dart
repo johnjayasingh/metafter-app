@@ -131,6 +131,31 @@ class EncounterRepositoryImpl implements EncounterRepository {
   }
 
   @override
+  Future<void> clearRequested(String requestId) async {
+    await _db.update(
+      'encounters',
+      {'sent_request_id': null},
+      where: 'sent_request_id = ?',
+      whereArgs: [requestId],
+    );
+    _notify();
+  }
+
+  @override
+  Future<String?> latestIdForPeer(String peerSub) async {
+    if (peerSub.isEmpty) return null;
+    final rows = await _db.query(
+      'encounters',
+      columns: ['id'],
+      where: 'peer_sub = ?',
+      whereArgs: [peerSub],
+      orderBy: 'last_seen DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['id'] as String;
+  }
+
+  @override
   Future<void> sweepOlderThan(Duration age) async {
     final cutoff = DateTime.now().subtract(age).millisecondsSinceEpoch;
     final deleted = await _db.delete(

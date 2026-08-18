@@ -48,6 +48,15 @@ abstract class EncounterRepository {
 
   Future<void> markRequested(String encounterId, String requestId);
 
+  /// Clear a previous [markRequested] (the send failed — the Discover pill
+  /// goes back to Connect).
+  Future<void> clearRequested(String requestId);
+
+  /// Latest encounter row for [peerSub], or null. Radar-initiated connects
+  /// have no encounterId in hand; this lets the service mark the Discover row
+  /// anyway.
+  Future<String?> latestIdForPeer(String peerSub);
+
   /// Local retention sweep (default 30 days).
   Future<void> sweepOlderThan(Duration age);
 }
@@ -60,6 +69,14 @@ abstract class RequestRepository {
   Future<ConnectionRequest?> byId(String id);
   Future<void> upsert(ConnectionRequest request);
   Future<void> setStatus(String id, RequestStatus status);
+
+  /// The still-pending outgoing request to [peerSub], if any — connect CTAs
+  /// check this so reopening a profile can't fire a duplicate request.
+  Future<ConnectionRequest?> pendingOutgoingByPeer(String peerSub);
+
+  /// Remove a request row entirely (a send that failed outright — frees the
+  /// free-tier quota slot the row would otherwise consume).
+  Future<void> delete(String id);
 
   /// For Pro gating: outgoing requests created since [since].
   Future<int> countOutgoingSince(DateTime since);
@@ -79,6 +96,11 @@ abstract class ConnectionRepository {
 }
 
 abstract class MessageRepository {
+  /// Create an empty chat thread for [peerSub] if none exists (accepting a
+  /// connection creates the thread — DESIGN_SPEC §7.2 — so the person appears
+  /// in Messages before the first message). No-op when a thread exists.
+  Future<void> ensureThread(String peerSub, ProfileCard card);
+
   Stream<List<ThreadSummary>> watchThreads({required bool archived});
   Stream<List<ChatMessage>> watchThread(String peerSub);
 

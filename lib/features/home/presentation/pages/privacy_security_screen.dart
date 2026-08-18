@@ -153,11 +153,6 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
               onChanged: _settings.setReadReceipts,
             ),
             _SwitchRow(
-              label: 'Typing Indicator',
-              listenable: _settings.typingIndicator,
-              onChanged: _settings.setTypingIndicator,
-            ),
-            _SwitchRow(
               label: 'Video Call',
               listenable: _settings.allowVideoCall,
               onChanged: _settings.setAllowVideoCall,

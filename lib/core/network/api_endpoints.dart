@@ -23,4 +23,14 @@ class ApiEndpoints {
   static String directoryEntry(String sub) => '$directory/$sub';
   static const String mailbox = '/mailbox';
   static String mailboxEnvelope(String envelopeId) => '$mailbox/$envelopeId';
+
+  // --- Account ---------------------------------------------------------------
+  /// DELETE — erase the cloud side of the account (directory row, queued
+  /// envelopes, the Cognito user itself).
+  static const String account = '/account';
+
+  // --- IoT live channel -----------------------------------------------------
+  /// Attaches the stage's IoT policy to the caller's Cognito identity —
+  /// required before the first MQTT connect can authorize.
+  static const String iotAttach = '/iot/attach';
 }

@@ -30,6 +30,24 @@ class MessageRepositoryImpl implements MessageRepository {
   void refresh() => _notify();
 
   @override
+  Future<void> ensureThread(String peerSub, ProfileCard card) async {
+    await _db.insert(
+      'threads',
+      {
+        'peer_sub': peerSub,
+        'card_json': card.encode(),
+        'last_message': '',
+        'last_message_at': DateTime.now().millisecondsSinceEpoch,
+        'last_from_me': 0,
+        'unread_count': 0,
+        'archived': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+    _notify();
+  }
+
+  @override
   Stream<List<ThreadSummary>> watchThreads({required bool archived}) =>
       watchQuery(_changes.stream, () async {
         final rows = await _db.query(

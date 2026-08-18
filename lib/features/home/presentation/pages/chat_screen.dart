@@ -561,6 +561,10 @@ class _ChatScreenState extends State<ChatScreen> {
                       showAvatar: showAvatar,
                       reduceMotion: _reduceMotion,
                       onLongPress: () => _showReactionPicker(msg),
+                      onRetry: msg.fromMe
+                          ? () => AppServices.I.messaging
+                              .resend(widget.peerSub, msg)
+                          : null,
                     );
                     // A11: new-message slide-up + fade (newest bubble only).
                     if (isNewest && !_reduceMotion) {
@@ -738,6 +742,7 @@ class _MessageBubble extends StatelessWidget {
     required this.showAvatar,
     required this.reduceMotion,
     required this.onLongPress,
+    this.onRetry,
   });
 
   final ChatMessage message;
@@ -745,6 +750,9 @@ class _MessageBubble extends StatelessWidget {
   final bool showAvatar;
   final bool reduceMotion;
   final VoidCallback onLongPress;
+
+  /// Non-null on my failed bubbles — tapping re-delivers.
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -826,8 +834,26 @@ class _MessageBubble extends StatelessWidget {
 
     content = GestureDetector(
       onLongPress: onLongPress,
+      onTap: message.status == MessageStatus.failed ? onRetry : null,
       child: content,
     );
+    if (message.status == MessageStatus.failed) {
+      content = Column(
+        crossAxisAlignment:
+            mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          content,
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Text(
+              'Not sent — tap to retry',
+              style: TextStyle(fontSize: 11, color: Color(0xFFB81B20)),
+            ),
+          ),
+        ],
+      );
+    }
 
     return Padding(
       padding: EdgeInsets.only(bottom: hasReaction ? 13 : 4),
@@ -887,6 +913,11 @@ class _StatusTicks extends StatelessWidget {
           Icons.done_all_rounded,
           size: 13,
           color: Color(0xFFAEE6FF),
+        ),
+      MessageStatus.failed => const Icon(
+          Icons.error_outline_rounded,
+          size: 13,
+          color: Color(0xFFFFC1C1),
         ),
     };
   }

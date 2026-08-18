@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/peer_avatar.dart';
 import 'chat_screen.dart';
 import 'find_person_screen.dart';
+import 'block_list_screen.dart';
 
 /// Full profile screen for an existing connection: bio, the invite note that
 /// came with the connection (when any), Find Person while the peer is in BLE
@@ -288,6 +289,30 @@ class _ConnectedProfileScreenState extends State<ConnectedProfileScreen> {
                           fontSize: 17,
                           fontWeight: FontWeight.w600,
                           color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+                // ── Block ──
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+                  child: Center(
+                    child: TextButton(
+                      onPressed: () async {
+                        final blocked =
+                            await confirmAndBlock(context, widget.card);
+                        if (blocked && context.mounted) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                      child: Text(
+                        'Block ${widget.card.name}',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF8A8A8A),
                         ),
                       ),
                     ),

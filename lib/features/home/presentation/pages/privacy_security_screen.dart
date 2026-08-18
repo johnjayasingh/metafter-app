@@ -5,6 +5,7 @@ import '../../../../core/domain/models.dart';
 import '../../../../core/repositories/repositories.dart';
 import '../../../../core/services/app_services.dart';
 import '../../../../core/theme/app_colors.dart';
+import 'block_list_screen.dart';
 
 /// Privacy & Security configuration screen (DESIGN_SPEC §11.2).
 ///
@@ -183,6 +184,21 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
               onChanged: _settings.setIncognitoScan,
             ),
           ]),
+          const SizedBox(height: 12),
+          _RowGroup(rows: [
+            ValueListenableBuilder<Set<String>>(
+              valueListenable: AppServices.I.blocks.blockedSubs,
+              builder: (_, blocked, _) => _ChevronRow(
+                label: 'Block List',
+                value: blocked.isEmpty ? '' : '${blocked.length}',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const BlockListScreen(),
+                  ),
+                ),
+              ),
+            ),
+          ]),
           const Padding(
             padding: EdgeInsets.fromLTRB(4, 12, 4, 0),
             child: Text(
@@ -190,7 +206,8 @@ class _PrivacySecurityScreenState extends State<PrivacySecurityScreen> {
               'nearby over Bluetooth — hidden fields never leave your device. '
               'The switches control read receipts and typing indicators in '
               'chats, who can call you, the default for disappearing messages, '
-              'and Incognito Scan (see others without being seen).',
+              'and Incognito Scan (see others without being seen). Blocked '
+              'people never appear on your radar and cannot reach you.',
               style: TextStyle(
                 fontSize: 13,
                 color: Color(0xFF8A8A8A),

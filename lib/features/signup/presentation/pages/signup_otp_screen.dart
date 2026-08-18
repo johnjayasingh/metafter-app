@@ -64,21 +64,28 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
     });
   }
 
-  /// Re-runs the CUSTOM_AUTH challenge for the same number — the backend
-  /// Lambda sends a fresh SMS and [CognitoAuthService.answerOtp] validates
-  /// against the new code.
+  /// Re-runs the CUSTOM_AUTH challenge for the same channel — the backend
+  /// Lambda sends a fresh SMS or email and [CognitoAuthService.answerOtp]
+  /// validates against the new code.
   Future<void> _onResend() async {
     if (_cooldown > 0 || _resending || _verifying) return;
     final draft = SignupDraft.instance;
-    final e164 = '${draft.countryCode}${draft.phone}';
+    final emailChannel = draft.phone.trim().isEmpty;
     setState(() => _resending = true);
     try {
-      await CognitoAuthService.instance.startSignIn(e164);
+      if (emailChannel) {
+        await CognitoAuthService.instance.startSignInWithEmail(draft.email);
+      } else {
+        await CognitoAuthService.instance
+            .startSignIn('${draft.countryCode}${draft.phone}');
+      }
       if (!mounted) return;
       _controller.clear();
       _focusNode.requestFocus();
       _startCooldown();
-      _showError('New code sent to ${draft.countryCode} ${draft.phone}.');
+      _showError(emailChannel
+          ? 'New code sent to ${draft.email}.'
+          : 'New code sent to ${draft.countryCode} ${draft.phone}.');
     } catch (_) {
       if (mounted) _showError('Could not resend the code. Try again.');
     } finally {
@@ -128,6 +135,7 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
   Widget build(BuildContext context) {
     final draft = SignupDraft.instance;
     final destination = draft.phone;
+    final emailChannel = destination.trim().isEmpty && draft.email.isNotEmpty;
 
     return SignupScaffold(
       title: 'Almost there...',
@@ -141,9 +149,11 @@ class _SignupOtpScreenState extends State<SignupOtpScreen> {
           children: [
             const TextSpan(text: 'We sent a verification code to your\n'),
             TextSpan(
-              text: destination.isEmpty
-                  ? 'phone'
-                  : 'phone ${draft.countryCode} $destination.',
+              text: emailChannel
+                  ? 'email ${draft.email}.'
+                  : destination.isEmpty
+                      ? 'phone'
+                      : 'phone ${draft.countryCode} $destination.',
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,

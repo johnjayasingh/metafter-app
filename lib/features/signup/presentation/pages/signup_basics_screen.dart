@@ -60,13 +60,20 @@ class _SignupBasicsScreenState extends State<SignupBasicsScreen> {
 
   String? get _nameError => SignupValidators.fullName(_name.text);
 
-  /// Email is optional — only phone auth exists today, so the phone is the
-  /// verification channel. A non-empty email must still be well-formed.
+  /// One contact channel is enough (DESIGN_SPEC §3.3): phone OR email. The
+  /// filled channel carries the OTP; a non-empty email must be well-formed.
+  bool get _emailChannel =>
+      _phone.text.trim().isEmpty && _email.text.trim().isNotEmpty;
+
   String? get _emailError =>
-      SignupValidators.email(_email.text, required: false);
+      SignupValidators.email(_email.text, required: _emailChannel);
 
   String? get _phoneError {
-    if (_phone.text.trim().isEmpty) return 'Phone number is required';
+    if (_phone.text.trim().isEmpty) {
+      return _email.text.trim().isEmpty
+          ? 'Enter a phone number or an email'
+          : null; // email is the channel
+    }
     if (!_phoneValid) return 'Invalid phone number';
     return null;
   }
@@ -87,13 +94,20 @@ class _SignupBasicsScreenState extends State<SignupBasicsScreen> {
     });
 
     setState(() => _submitting = true);
-    final e164 = '$_dialCode${_phone.text.trim()}';
     try {
-      // Register the number if new, then start CUSTOM_AUTH so the backend
-      // sends the SMS OTP. The pending Cognito session is held in-memory for
-      // the OTP screen to answer.
-      await CognitoAuthService.instance.signUpWithPhone(e164);
-      await CognitoAuthService.instance.startSignIn(e164);
+      // Register if new, then start CUSTOM_AUTH. The backend delivers the
+      // OTP over the account's channel: SMS when a phone exists, otherwise
+      // email via SES. The pending Cognito session is held in-memory for the
+      // OTP screen to answer.
+      if (_emailChannel) {
+        final email = _email.text.trim();
+        await CognitoAuthService.instance.signUpWithEmail(email);
+        await CognitoAuthService.instance.startSignInWithEmail(email);
+      } else {
+        final e164 = '$_dialCode${_phone.text.trim()}';
+        await CognitoAuthService.instance.signUpWithPhone(e164);
+        await CognitoAuthService.instance.startSignIn(e164);
+      }
       if (mounted) context.push(AppRouter.signupOtp);
     } catch (e) {
       if (mounted) {

@@ -14,6 +14,7 @@ import '../../../../core/theme/app_colors.dart';
 import 'nearby_person_profile_screen.dart';
 import 'pricing_screen.dart';
 import 'privacy_security_screen.dart';
+import '../../../../l10n/app_localizations.dart';
 
 /// User's own profile + settings home (DESIGN_SPEC §11.1).
 ///
@@ -310,7 +311,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             ValueListenableBuilder<MoodRing>(
               valueListenable: _settings.mood,
               builder: (_, mood, _) => _ChevronRow(
-                label: 'Set Mood Ring',
+                label: AppLocalizations.of(context).settingsMood,
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -345,7 +346,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
               builder: (_, profile, _) {
                 final verified = profile?.verified ?? false;
                 return _ChevronRow(
-                  label: 'Identity Verification',
+                  label: AppLocalizations.of(context).settingsVerification,
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -386,7 +387,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
           const SizedBox(height: 12),
           _RowGroup(rows: [
             _ChevronRow(
-              label: 'Share Profile',
+              label: AppLocalizations.of(context).settingsShare,
               trailing: const Icon(Icons.ios_share_rounded,
                   color: Colors.black, size: 20),
               onTap: _shareProfile,
@@ -413,7 +414,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             ValueListenableBuilder<String>(
               valueListenable: _settings.language,
               builder: (_, language, _) => _ChevronRow(
-                label: 'Language',
+                label: AppLocalizations.of(context).settingsLanguage,
                 trailingText: language,
                 onTap: () async {
                   final v = await _pickFromList(
@@ -425,7 +426,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             ValueListenableBuilder<bool>(
               valueListenable: _settings.use24hTime,
               builder: (_, use24h, _) => _ChevronRow(
-                label: 'Time Format',
+                label: AppLocalizations.of(context).settingsTimeFormat,
                 trailingText: use24h ? '24hr' : '12hr',
                 onTap: () async {
                   final v = await _pickFromList('Time Format',
@@ -435,11 +436,11 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
               ),
             ),
             _ChevronRow(
-              label: 'Accessibility',
+              label: AppLocalizations.of(context).settingsAccessibility,
               onTap: _openAccessibility,
             ),
             _ChevronRow(
-              label: 'Privacy & Security',
+              label: AppLocalizations.of(context).settingsPrivacy,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const PrivacySecurityScreen(),
@@ -452,7 +453,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             ValueListenableBuilder<Duration>(
               valueListenable: _settings.discoverableDuration,
               builder: (_, duration, _) => _ChevronRow(
-                label: 'Discoverable Time',
+                label: AppLocalizations.of(context).settingsDiscoverableTime,
                 trailingText: _durationLabel(duration),
                 onTap: () async {
                   final v = await _pickFromList(
@@ -470,7 +471,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             ValueListenableBuilder<double>(
               valueListenable: _settings.distanceBudget,
               builder: (_, distance, _) => _ChevronRow(
-                label: 'Proximity Distance',
+                label: AppLocalizations.of(context).settingsProximity,
                 trailingText: _distanceLabel(distance),
                 onTap: () async {
                   final v = await _pickFromList(
@@ -516,9 +517,9 @@ class _LogOutRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
         child: Row(
           children: [
-            const Expanded(
-              child: Text('Log Out',
-                  style: TextStyle(
+            Expanded(
+              child: Text(AppLocalizations.of(context).logOut,
+                  style: const TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                     color: AppColors.brandRed,
@@ -620,8 +621,8 @@ class _ProfileHeader extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
             ),
-            child: const Text('See Profile',
-                style: TextStyle(
+            child: Text(AppLocalizations.of(context).seeProfile,
+                style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppColors.brandRed,
@@ -671,9 +672,9 @@ class _GetProButton extends StatelessWidget {
             const Icon(Icons.workspace_premium_rounded,
                 color: AppColors.brandRed, size: 22),
             const SizedBox(width: 10),
-            const Expanded(
-              child: Text('Get MetAfter Pro',
-                  style: TextStyle(
+            Expanded(
+              child: Text(AppLocalizations.of(context).getPro,
+                  style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
                     color: AppColors.brandRed,

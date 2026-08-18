@@ -22,6 +22,7 @@ import 'discover_history_screen.dart';
 import 'find_person_screen.dart';
 import 'nearby_person_profile_screen.dart';
 import 'profile_settings_screen.dart';
+import '../../../../l10n/app_localizations.dart';
 
 /// Home's slot on the deck axis (see [_HomeShellState]). Top-level because the
 /// Home card reads the same axis to fade its own chrome.
@@ -340,7 +341,9 @@ class _HomeShellState extends State<HomeShell>
               child: _CardDeck(
                 position: _pagePos,
                 sessionActive: active,
-                homeTitle: active ? 'Meet' : 'Home',
+                homeTitle: active
+                    ? AppLocalizations.of(context).tabMeet
+                    : AppLocalizations.of(context).tabHome,
                 onDragStart: () {
                   _detachPageListener();
                   _pageAnim.stop();
@@ -768,7 +771,7 @@ class _CardDeckState extends State<_CardDeck> {
                   // copy on the card being swapped for another on the page.
                   _DeckTitle(
                     key: const ValueKey('deck-title-discover'),
-                    title: 'Discover',
+                    title: AppLocalizations.of(context).tabDiscover,
                     homeTitle: widget.homeTitle,
                     chevron: _SideChevron.right,
                     reveal: (2 - p).clamp(0.0, 1.0),
@@ -781,7 +784,7 @@ class _CardDeckState extends State<_CardDeck> {
                   ),
                   _DeckTitle(
                     key: const ValueKey('deck-title-messages'),
-                    title: 'Messages',
+                    title: AppLocalizations.of(context).tabMessages,
                     homeTitle: widget.homeTitle,
                     chevron: _SideChevron.left,
                     reveal: (p - 2).clamp(0.0, 1.0),
@@ -883,7 +886,9 @@ class _HomeCard extends StatelessWidget {
             ),
           ),
           _PageTitleStrip(
-            title: active ? 'Meet' : 'Home',
+            title: active
+                ? AppLocalizations.of(context).tabMeet
+                : AppLocalizations.of(context).tabHome,
             immersion: immersion,
           ),
           Expanded(
@@ -1499,20 +1504,12 @@ class _DiscoverCard extends StatelessWidget {
               ValueListenableBuilder<bool>(
             valueListenable: AppServices.I.settings.incognitoScan,
             builder: (context, incognito, _) {
+              final l10n = AppLocalizations.of(context);
               final (title, sub) = advertising
-                  ? (
-                      'You are discoverable',
-                      'People nearby can see you — tap to meet them'
-                    )
+                  ? (l10n.youAreDiscoverable, l10n.discoverableSub)
                   : incognito
-                      ? (
-                          'You are not discoverable',
-                          'Incognito is on — others can\'t see you'
-                        )
-                      : (
-                          'You are not discoverable',
-                          'Tap to connect with people nearby'
-                        );
+                      ? (l10n.youAreNotDiscoverable, l10n.incognitoSub)
+                      : (l10n.youAreNotDiscoverable, l10n.notDiscoverableSub);
               return Column(
                 children: [
                   _CapText(title, style: _kCardHeadlineStyle),
@@ -1527,7 +1524,9 @@ class _DiscoverCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
           child: _LetsGoButton(
-            label: starting ? 'Starting…' : 'Let’s Go!',
+            label: starting
+                ? 'Starting…'
+                : AppLocalizations.of(context).letsGo,
             onPressed: starting ? null : onStart,
           ),
         ),
@@ -1537,7 +1536,7 @@ class _DiscoverCard extends StatelessWidget {
           child: ValueListenableBuilder<Duration>(
             valueListenable: settings.discoverableDuration,
             builder: (context, duration, _) => _DarkSettingRow(
-              label: 'Discoverable for the next',
+              label: AppLocalizations.of(context).discoverableForNext,
               value: _durationLabel(duration),
               options: _durationOptions.keys.toList(),
               onChanged: (v) {
@@ -1553,7 +1552,7 @@ class _DiscoverCard extends StatelessWidget {
           child: ValueListenableBuilder<double>(
             valueListenable: settings.distanceBudget,
             builder: (context, meters, _) => _DarkSettingRow(
-              label: 'Set Distance',
+              label: AppLocalizations.of(context).setDistance,
               value: _distanceLabel(meters),
               options: _distanceOptions.keys.toList(),
               onChanged: (v) {
@@ -1608,8 +1607,8 @@ class _DiscoverCard extends StatelessWidget {
         ),
         _CapText(
           state.incognito
-              ? 'You are in incognito mode'
-              : 'You are discoverable',
+              ? AppLocalizations.of(context).incognitoMode
+              : AppLocalizations.of(context).youAreDiscoverable,
           style: _kCardHeadlineStyle,
         ),
         const SizedBox(height: 6),
@@ -1621,7 +1620,8 @@ class _DiscoverCard extends StatelessWidget {
         const SizedBox(height: 22),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: _LetsGoButton(label: 'End Session', onPressed: onEnd),
+          child: _LetsGoButton(
+              label: AppLocalizations.of(context).endSession, onPressed: onEnd),
         ),
         const SizedBox(height: 12),
         _PullUpIndicator(
@@ -1768,7 +1768,8 @@ class _CountdownTextState extends State<_CountdownText>
                 ? AppColors.brandRed
                 : Color.lerp(_base, AppColors.brandRed, _pulse.value)!;
             return Text(
-              'Time Remaining: ${TimeFormat.countdown(d)}',
+              AppLocalizations.of(context)
+                  .timeRemaining(TimeFormat.countdown(d)),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 15,

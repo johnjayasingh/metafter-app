@@ -8,6 +8,7 @@ import '../../../../core/network/profile_api.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/services/app_services.dart';
 import '../../../../core/services/bootstrap_services.dart';
+import '../../../../core/services/push_service.dart';
 import '../../../../core/storage/secure_storage_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../data/signup_draft.dart';
@@ -47,13 +48,19 @@ class _SignupVerifyingScreenState extends State<SignupVerifyingScreen> {
     //    truth (the backend stores no profile data).
     await _saveLocalProfile();
 
-    // 2. Bring the relay up so our public keys reach the directory.
+    // 2. Ask for notification permission now that the account exists —
+    //    "hear back when someone reaches you" has context here, unlike a
+    //    cold-start prompt. Granting lets the token ride the very first
+    //    directory publish below; denial just leaves the row token-less.
+    await PushService.instance.requestPermissionAndToken();
+
+    // 3. Bring the relay up so our public keys reach the directory.
     //    connectTransport already swallows failures internally.
     if (AppServices.isReady) {
       await connectTransport();
     }
 
-    // 3. Resolve the verification verdict (if a liveness session ran).
+    // 4. Resolve the verification verdict (if a liveness session ran).
     await _resolve();
   }
 

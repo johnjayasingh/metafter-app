@@ -27,6 +27,7 @@ import '../proximity/proximity_engine.dart';
 import '../proximity/simulated_proximity_engine.dart';
 import '../proximity/switchable_proximity_engine.dart';
 import '../storage/secure_storage_service.dart';
+import 'push_service.dart';
 import '../transport/relay_transport_client.dart';
 import 'app_services.dart';
 import 'connection_service_impl.dart';
@@ -187,6 +188,11 @@ Future<void> initAppServices({ValueListenable<bool>? simulated}) async {
         .pruneBefore(DateTime.now().subtract(const Duration(days: 7)))
         .catchError((Object e) => debugPrint('Seen-ledger prune failed: $e')),
   );
+  // A rotated FCM token strands the directory row on a dead address —
+  // re-publish the bundle whenever Firebase issues a new one.
+  PushService.instance.onTokenChanged = (_) {
+    if (profile.profile.value != null) unawaited(connectTransport());
+  };
   if (profile.profile.value != null) {
     // Signed-in user: bring the relay up in the background.
     unawaited(connectTransport());
@@ -207,6 +213,9 @@ Future<void> connectTransport() async {
     await services.transport.publishDirectory(
       ed25519Pub: CryptoService.instance.ed25519PubB64,
       x25519Pub: CryptoService.instance.x25519PubB64,
+      // Null when permission is denied/undecided — the backend keeps any
+      // previously-registered token when the field is absent.
+      pushToken: await PushService.instance.currentToken(),
     );
   } catch (e) {
     debugPrint('connectTransport failed (will rely on reconnect/backoff): $e');

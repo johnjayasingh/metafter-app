@@ -1,0 +1,67 @@
+{
+  "project_info": {
+    "project_number": "444378743337",
+    "project_id": "metafter-b36f9",
+    "storage_bucket": "metafter-b36f9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:444378743337:android:c6e77b682b15402d48d238",
+        "android_client_info": {
+          "package_name": "com.techinorm.metafter"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCzenD7yHrHRwl-8ZOfYNmiZYSw2UbsDEM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:444378743337:android:ba0929ed49e04be948d238",
+        "android_client_info": {
+          "package_name": "com.techinorm.metafter.dev"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCzenD7yHrHRwl-8ZOfYNmiZYSw2UbsDEM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:444378743337:android:fc1eda1930014ee748d238",
+        "android_client_info": {
+          "package_name": "com.techinorm.metafter.local"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCzenD7yHrHRwl-8ZOfYNmiZYSw2UbsDEM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

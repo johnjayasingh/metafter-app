@@ -13,6 +13,7 @@ import 'core/routes/app_router.dart';
 import 'core/widgets/session_timeout_dialog.dart';
 import 'core/services/app_services.dart';
 import 'core/services/bootstrap_services.dart';
+import 'core/services/push_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/signup/data/signup_draft.dart';
 import 'features/home/presentation/pages/call_screen.dart';
@@ -35,6 +36,11 @@ Future<void> bootstrap({
 
   EnvironmentConfig.setEnvironment(environment);
   ApiClient().initialize();
+
+  // Firebase must be up before initAppServices — a returning user's
+  // connectTransport() runs during bootstrap and wants the FCM token.
+  // Failures are swallowed inside init(); push is never load-bearing.
+  await PushService.instance.init();
 
   // When the Cognito session can't be refreshed, send the user back to the
   // phone entry to re-authenticate (signUpWithPhone is idempotent, so the

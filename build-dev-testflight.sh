@@ -19,7 +19,9 @@ cd ../..
 # Build with standard flutter build ipa command for App Store/TestFlight
 echo ""
 echo "Building IPA for TestFlight distribution..."
-flutter build ipa --release -t lib/main_dev.dart --export-options-plist=ios/ExportOptions-dev-testflight.plist
+# --flavor dev selects Release-dev.xcconfig (com.techinorm.metafter.dev).
+# Without it this picks up the base Release config, which is prod.
+flutter build ipa --release --flavor dev -t lib/main_dev.dart --export-options-plist=ios/ExportOptions-dev-testflight.plist
 
 # Restore original Release.xcconfig
 echo ""

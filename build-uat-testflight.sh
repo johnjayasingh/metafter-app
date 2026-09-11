@@ -19,7 +19,9 @@ cd ../..
 # Build with standard flutter build ipa command for App Store/TestFlight
 echo ""
 echo "Building IPA with UAT configuration for TestFlight..."
-flutter build ipa --release -t lib/main_uat.dart --export-options-plist=ios/ExportOptions-uat-testflight.plist
+# --flavor uat selects Release-uat.xcconfig (com.techinorm.metafter.uat).
+# Without it this picks up the base Release config, which is prod.
+flutter build ipa --release --flavor uat -t lib/main_uat.dart --export-options-plist=ios/ExportOptions-uat-testflight.plist
 
 # Restore original Release.xcconfig
 echo ""

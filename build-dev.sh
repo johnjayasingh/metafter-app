@@ -19,7 +19,7 @@ cd ../..
 # Build with standard flutter build ipa command
 echo ""
 echo "Building IPA with DEV configuration..."
-flutter build ipa --release -t lib/main_dev.dart --export-options-plist=ios/ExportOptions-dev.plist
+flutter build ipa --release --flavor dev -t lib/main_dev.dart --export-options-plist=ios/ExportOptions-dev.plist
 
 # Restore original Release.xcconfig
 echo ""

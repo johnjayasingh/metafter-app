@@ -19,7 +19,7 @@ cd ../..
 # Build with standard flutter build ipa command
 echo ""
 echo "Building IPA with UAT configuration..."
-flutter build ipa --release -t lib/main_uat.dart --export-options-plist=ios/ExportOptions-uat.plist
+flutter build ipa --release --flavor uat -t lib/main_uat.dart --export-options-plist=ios/ExportOptions-uat.plist
 
 # Restore original Release.xcconfig
 echo ""

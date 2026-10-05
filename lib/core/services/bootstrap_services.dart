@@ -213,9 +213,10 @@ Future<void> connectTransport() async {
     await services.transport.publishDirectory(
       ed25519Pub: CryptoService.instance.ed25519PubB64,
       x25519Pub: CryptoService.instance.x25519PubB64,
-      // Null when permission is denied/undecided — the backend keeps any
-      // previously-registered token when the field is absent.
-      pushToken: await PushService.instance.currentToken(),
+      // Prompts once for accounts that never saw the signup prompt; null when
+      // denied — the backend keeps any previously-registered token when the
+      // field is absent.
+      pushToken: await PushService.instance.registerIfUndecided(),
     );
   } catch (e) {
     debugPrint('connectTransport failed (will rely on reconnect/backoff): $e');

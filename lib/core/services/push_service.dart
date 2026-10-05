@@ -100,6 +100,29 @@ class PushService {
     }
   }
 
+  /// Token for a signed-in account, prompting once if the question was never
+  /// asked.
+  ///
+  /// Accounts that pre-date push never saw the signup prompt, so a pure
+  /// read-only [currentToken] would leave them unreachable forever. Only an
+  /// undecided status triggers the dialog — a denial stays a denial, and an
+  /// authorised install never sees it again.
+  Future<String?> registerIfUndecided() async {
+    if (!_initialized) return _token;
+    try {
+      final settings =
+          await FirebaseMessaging.instance.getNotificationSettings();
+      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
+        return requestPermissionAndToken();
+      }
+      if (!_granted(settings.authorizationStatus)) return null;
+      return _token = await FirebaseMessaging.instance.getToken();
+    } catch (e) {
+      debugPrint('Push registration failed: $e');
+      return null;
+    }
+  }
+
   /// Provisional counts as granted: iOS quiet notifications still deliver.
   static bool _granted(AuthorizationStatus status) =>
       status == AuthorizationStatus.authorized ||

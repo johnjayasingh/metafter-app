@@ -35,8 +35,7 @@ dependencies:
   http: ^1.1.2
   dio: ^5.4.0
 
-  # AWS auth + realtime
-  amazon_cognito_identity_dart_2: ^3.6.3
+  # Live messages
   mqtt_client: ^10.5.1
   crypto: ^3.0.3
 
@@ -50,7 +49,6 @@ dependencies:
   in_app_purchase: ^3.2.0
   flutter_webrtc: ^1.2.0
   permission_handler: ^12.0.1
-  intl_phone_field: ^3.2.0
   image_picker: ^1.2.2
   video_player: ^2.11.1
   flutter_blue_plus: ^2.3.3
@@ -61,6 +59,11 @@ dependencies:
   cryptography: ^2.9.0
   sensors_plus: ^7.1.0
   uuid: ^4.5.3
+
+  # Face scan — the ML Kit model ships inside the app and works offline.
+  camera: ^0.12.0+2
+  google_mlkit_face_detection: ^0.14.0
+  image: ^4.13.1
 
   # Push notifications — FCM wake-up for mailbox envelopes. Content-free by
   # design: the payload never carries message data (see ARCHITECTURE.md §4.2).

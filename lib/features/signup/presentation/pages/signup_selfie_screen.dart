@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/face/face_liveness_channel.dart';
 import '../../../../core/face/face_verification_service.dart';
+import '../../../../core/network/api_exceptions.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../data/signup_draft.dart';
 import '../widgets/metafter_primary_button.dart';
 import '../widgets/signup_scaffold.dart';
+import 'face_capture_screen.dart';
 
-/// Runs a live face scan (Amazon Rekognition Face Liveness) via the native
-/// liveness UI, then hands off to the verifying screen which resolves whether
-/// the live face matches the uploaded profile photo.
+/// Briefs the user, runs the face scan, then hands the photos to the verifying
+/// screen, which asks the server whether they match the profile photo.
 class SignupSelfieScreen extends StatefulWidget {
   const SignupSelfieScreen({super.key});
 
@@ -23,59 +23,45 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
   final _draft = SignupDraft.instance;
   bool _running = false;
 
-  /// Set once a scan attempt failed with `isUnavailable` (no front camera,
-  /// simulator, SDK not linked on this platform). Reveals the skip path —
-  /// verification must gate the badge, never entry (DESIGN_SPEC §3.8).
-  bool _unavailable = false;
+  /// Set once a scan did not complete, whatever the reason. Reveals the skip
+  /// path: verification gates the badge, never entry (DESIGN_SPEC §3.8).
+  bool _canSkip = false;
 
-  /// Liveness was unavailable — continue without a session. The verifying
-  /// screen renders its `skipped` state and the user can verify later from
-  /// profile settings.
+  /// The verifying screen shows its `skipped` state when there is no capture.
   void _skip() {
-    _draft.update(() {
-      _draft.livenessSessionId = null;
-      _draft.verificationPhotoKey = null;
-    });
+    _draft.update(() => _draft.faceCapture = null);
     context.push(AppRouter.signupVerifying);
   }
 
   Future<void> _startScan() async {
     if (_running) return;
     setState(() => _running = true);
+    FaceScanOutcome? outcome;
     try {
-      final session = await FaceVerificationService.instance
-          .startLiveness(photoPath: _draft.photoPath);
-      _draft.update(() {
-        _draft.livenessSessionId = session.sessionId;
-        _draft.verificationPhotoKey = session.photoKey;
-      });
+      final challenge = await FaceVerificationService.instance.start();
       if (!mounted) return;
-      // Reset before navigating so the screen is interactive if the user pops
-      // back here to retry after a failed verification.
-      setState(() => _running = false);
-      context.push(AppRouter.signupVerifying);
-    } on FaceLivenessException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _running = false;
-        if (e.isUnavailable) _unavailable = true;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            e.isUnavailable
-                ? 'Face scan isn’t available on this device — you can skip '
-                      'for now and verify later from your profile.'
-                : 'Face scan didn’t complete: ${e.message}',
-          ),
+      outcome = await Navigator.of(context).push<FaceScanOutcome>(
+        MaterialPageRoute(
+          builder: (_) => FaceCaptureScreen(challenge: challenge),
         ),
       );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _running = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Couldn’t start the face scan. $e')),
-      );
+    } on ApiException catch (e) {
+      outcome = FaceScanOutcome.failed(e.code == 'too_many_attempts'
+          ? 'Too many tries for now. Try again in an hour.'
+          : e.userFriendlyMessage);
+    }
+    if (!mounted) return;
+    final capture = outcome?.capture;
+    setState(() {
+      _running = false;
+      if (capture == null) _canSkip = true;
+    });
+    if (capture != null) {
+      _draft.update(() => _draft.faceCapture = capture);
+      context.push(AppRouter.signupVerifying);
+    } else if (outcome != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(outcome.problem!)));
     }
   }
 
@@ -88,9 +74,6 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
         'We’ll run a quick face scan and match it with your profile photo to '
         'confirm your identity.',
       ),
-      // The scan is strongly encouraged but must never trap the user: once a
-      // device reports liveness unavailable, a skip path appears (the
-      // verifying screen resolves a null session as its `skipped` state).
       bottomButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -98,7 +81,7 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
             label: _running ? 'Starting…' : 'Start face scan',
             onPressed: _running ? null : _startScan,
           ),
-          if (_unavailable)
+          if (_canSkip)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: TextButton(
@@ -119,10 +102,8 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
           // replacing the flat grey circle that read as a placeholder.
           const Center(child: _ScanStage()),
           const SizedBox(height: 24),
-          // No-flash reassurance: the scan uses Rekognition's movement-only
-          // challenge (backend pins FACE_MOVEMENT_CHALLENGE), so there are no
-          // flashing colours — safe for photosensitive users, and worth
-          // saying out loud.
+          // Worth saying out loud for photosensitive users: many face scans
+          // flash colours, this one only asks for head turns.
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
@@ -149,9 +130,6 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
             ),
           ),
           const SizedBox(height: 18),
-          // This is the ONLY briefing the user gets: the SDK's own start view
-          // is disabled so the scan opens straight into the camera rather than
-          // into a second, off-brand intro.
           const _ScanHint(
             icon: Icons.light_mode_outlined,
             text: 'Find a well-lit spot and take off hats or sunglasses.',
@@ -159,7 +137,7 @@ class _SignupSelfieScreenState extends State<SignupSelfieScreen> {
           const SizedBox(height: 12),
           const _ScanHint(
             icon: Icons.center_focus_weak_rounded,
-            text: 'Hold your face inside the oval until it fills the frame.',
+            text: 'Keep your face in the oval and follow the prompts.',
           ),
         ],
       ),

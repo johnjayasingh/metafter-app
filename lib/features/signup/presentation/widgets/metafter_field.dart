@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl_phone_field/countries.dart';
-import 'package:intl_phone_field/intl_phone_field.dart';
-import 'package:intl_phone_field/phone_number.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
@@ -129,95 +126,6 @@ class MetafterField extends StatelessWidget {
             ? const BorderSide(color: _fieldError, width: 1.2)
             : BorderSide.none,
       );
-}
-
-/// Phone field with country code picker, flag and per-country validation.
-class MetafterPhoneField extends StatelessWidget {
-  const MetafterPhoneField({
-    super.key,
-    required this.controller,
-    this.label = 'Phone No',
-    this.initialCountryCode = 'IN',
-    this.onChanged,
-    this.onCountryChanged,
-    this.errorText,
-  });
-
-  final TextEditingController controller;
-  final String label;
-  final String initialCountryCode;
-  final ValueChanged<PhoneNumber>? onChanged;
-  final ValueChanged<Country>? onCountryChanged;
-  final String? errorText;
-
-  @override
-  Widget build(BuildContext context) {
-    final hasError = errorText != null && errorText!.isNotEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: _labelTextStyle()),
-        const SizedBox(height: 8),
-        Container(
-          height: _fieldHeight,
-          decoration: BoxDecoration(
-            color: _fieldFill,
-            borderRadius: BorderRadius.circular(12),
-            border: hasError
-                ? Border.all(color: _fieldError, width: 1.2)
-                : null,
-          ),
-          child: IntlPhoneField(
-            controller: controller,
-            initialCountryCode: initialCountryCode,
-            cursorColor: AppColors.brandRed,
-            dropdownIconPosition: IconPosition.trailing,
-            disableLengthCheck: false,
-            invalidNumberMessage: 'Invalid phone number',
-            style: _inputTextStyle(),
-            dropdownTextStyle: _inputTextStyle(),
-            flagsButtonPadding: const EdgeInsets.only(left: 12),
-            dropdownIcon: const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: AppColors.textSecondary,
-              size: 18,
-            ),
-            showCountryFlag: true,
-            keyboardType: TextInputType.phone,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(
-              hintText: 'Phone number',
-              hintStyle: _hintTextStyle(),
-              filled: false,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              errorBorder: InputBorder.none,
-              focusedErrorBorder: InputBorder.none,
-              counterText: '',
-              errorStyle: const TextStyle(height: 0, fontSize: 0),
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12, vertical: 11),
-            ),
-            onChanged: onChanged,
-            onCountryChanged: onCountryChanged,
-          ),
-        ),
-        if (hasError) ...[
-          const SizedBox(height: 6),
-          Text(
-            errorText!,
-            style: GoogleFonts.instrumentSans(
-              fontSize: 12.5,
-              color: _fieldError,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
 }
 
 /// Dropdown styled identically to [MetafterField].

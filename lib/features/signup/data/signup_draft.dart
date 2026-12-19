@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/face/face_verification_service.dart';
+
 /// In-memory model carrying the data the user enters across the
 /// multi-step signup flow. Backed by [SharedPreferences] so the user
 /// stays signed-in across app launches.
@@ -11,6 +13,7 @@ class SignupDraft extends ChangeNotifier {
   static const _kPrefix = 'signup_draft.';
   static const _kName = '${_kPrefix}name';
   static const _kEmail = '${_kPrefix}email';
+  // Written by older versions; only ever removed now.
   static const _kPhone = '${_kPrefix}phone';
   static const _kCountryCode = '${_kPrefix}countryCode';
   static const _kRole = '${_kPrefix}role';
@@ -23,8 +26,6 @@ class SignupDraft extends ChangeNotifier {
 
   String name = '';
   String email = '';
-  String phone = '';
-  String countryCode = '+91';
 
   String role = '';
   String designation = '';
@@ -37,13 +38,8 @@ class SignupDraft extends ChangeNotifier {
   /// Local file path / data uri of the captured selfie.
   String? selfiePath;
 
-  /// Rekognition Face Liveness session id from the most recent verification
-  /// attempt. In-memory only (transient to the signup flow).
-  String? livenessSessionId;
-
-  /// S3 key the reference photo was uploaded to for the current verification
-  /// attempt (echoed back to `verification/complete`). In-memory only.
-  String? verificationPhotoKey;
+  /// Photos from the latest face scan, waiting to be checked. Never saved.
+  FaceCapture? faceCapture;
 
   /// `true` once the user has completed the signup flow at least once.
   bool isOnboarded = false;
@@ -59,8 +55,6 @@ class SignupDraft extends ChangeNotifier {
       final p = await SharedPreferences.getInstance();
       name = p.getString(_kName) ?? '';
       email = p.getString(_kEmail) ?? '';
-      phone = p.getString(_kPhone) ?? '';
-      countryCode = p.getString(_kCountryCode) ?? '+91';
       role = p.getString(_kRole) ?? '';
       designation = p.getString(_kDesignation) ?? '';
       company = p.getString(_kCompany) ?? '';
@@ -82,8 +76,6 @@ class SignupDraft extends ChangeNotifier {
       final p = await SharedPreferences.getInstance();
       await p.setString(_kName, name);
       await p.setString(_kEmail, email);
-      await p.setString(_kPhone, phone);
-      await p.setString(_kCountryCode, countryCode);
       await p.setString(_kRole, role);
       await p.setString(_kDesignation, designation);
       await p.setString(_kCompany, company);
@@ -110,16 +102,13 @@ class SignupDraft extends ChangeNotifier {
   void reset() {
     name = '';
     email = '';
-    phone = '';
-    countryCode = '+91';
     role = '';
     designation = '';
     company = '';
     introduction = '';
     photoPath = null;
     selfiePath = null;
-    livenessSessionId = null;
-    verificationPhotoKey = null;
+    faceCapture = null;
     notifyListeners();
   }
 

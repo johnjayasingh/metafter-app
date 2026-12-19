@@ -55,7 +55,8 @@ class AppRouter {
       ),
       GoRoute(
         path: signupOtp,
-        builder: (context, state) => const SignupOtpScreen(),
+        builder: (context, state) =>
+            SignupOtpScreen(resendAfterSec: state.extra as int? ?? 60),
       ),
       GoRoute(
         path: signupProfile,

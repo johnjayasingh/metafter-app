@@ -26,7 +26,8 @@ lib/
     proximity/    # ProximityEngine: BLE (real) + Simulated (local/dev) engines
     transport/    # E2E envelope, relay client (MQTT + mailbox REST)
     services/     # Session/Connection/Message orchestration + AppServices locator
-    auth/         # Cognito passwordless phone-OTP
+    auth/         # Email-code sign-in and tokens
+    face/         # Face scan guidance and verification
     config/       # EnvironmentConfig per flavor
     network/      # Dio client, verification API
     theme/ widgets/ utils/
@@ -39,12 +40,30 @@ lib/
 ```bash
 flutter pub get
 
-./run-local.sh    # simulated nearby people + local Docker backend (see guide §5)
-./run-dev.sh      # simulated nearby people + deployed AWS dev stack
-flutter run -t lib/main.dart      # PROD (real BLE engine; config TODO)
+./run-local.sh                    # or run-dev.sh, run-uat.sh, run-prod.sh
+flutter run --flavor dev -t lib/main_dev.dart --dart-define=API_HOST=192.168.1.20:8443
 ```
 
-Quality gates: `flutter analyze` (0 issues) and `flutter test` (126 tests).
+The app needs one setting: the host of its server. Put each flavor's host in
+`lib/core/config/environment_config.dart` (all four are still empty) or pass
+`API_HOST` as above. For a server with a private certificate, also pass
+`EXTRA_CA_B64`; see `../metafter-backend/deploy/README.md`.
+
+Nearby people are simulated while the in-app "Demo Content" switch is on, and
+real Bluetooth otherwise, in every flavor.
+
+Quality gates: `flutter analyze` and `flutter test`. To run the app's networking
+code against a real server:
+
+```bash
+cd ../metafter-backend && KEEP=1 deploy/smoke.sh        # starts one on :8443
+docker cp metafter-smoke-proxy-1:/data/caddy/pki/authorities/local/root.crt /tmp/
+cd ../metafter-app && flutter test test/live \
+  --dart-define=API_HOST=localhost:8443 \
+  --dart-define=MAILPIT=http://localhost:8425 \
+  --dart-define=EXTRA_CA_B64=$(base64 < /tmp/root.crt | tr -d '\n')
+docker compose -p metafter-smoke down -v
+```
 
 ## Build flavors
 

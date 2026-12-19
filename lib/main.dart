@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'l10n/app_localizations.dart';
 import 'package:flutter/services.dart';
 
+import 'core/auth/otp_auth_service.dart';
 import 'core/config/environment_config.dart';
 import 'core/data/mock_data.dart';
 import 'core/network/api_client.dart';
@@ -35,6 +36,7 @@ Future<void> bootstrap({
   WidgetsFlutterBinding.ensureInitialized();
 
   EnvironmentConfig.setEnvironment(environment);
+  EnvironmentConfig.installExtraCa();
   ApiClient().initialize();
 
   // Firebase must be up before initAppServices — a returning user's
@@ -42,16 +44,11 @@ Future<void> bootstrap({
   // Failures are swallowed inside init(); push is never load-bearing.
   await PushService.instance.init();
 
-  // When the Cognito session can't be refreshed, send the user back to the
-  // phone entry to re-authenticate (signUpWithPhone is idempotent, so the
-  // same screens serve both first-time signup and returning-user login).
-  ApiClient().onSessionTimeout = () async {
-    await SignupDraft.instance.signOut();
-    // Wipe every local table before routing to signup so the next account on
-    // a shared device never inherits the previous user's messages,
-    // connections, or encounters. Guarded because the service graph may not
-    // be installed yet if a timeout fires mid-bootstrap.
-    if (AppServices.isReady) await wipeLocalData();
+  // The server ended this sign-in (or the account was removed): ask for the
+  // email again. Nothing is deleted. Signing in as the same account brings
+  // everything back; a different account is warned before it replaces it.
+  OtpAuthService.instance.onSessionEnded = () async {
+    if (AppServices.isReady) await AppServices.I.transport.disconnect();
     AppRouter.router.go(AppRouter.signupBasics);
     // Tell the user why they landed back on signup — silently dumping them
     // there read as a crash.

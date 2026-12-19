@@ -7,14 +7,27 @@ import '../config/environment_config.dart';
 ///
 /// NOTE: the backend keeps no personal profile data (DESIGN_SPEC §13) —
 /// there are no `/profile*` endpoints. Identity verification is a transient
-/// photo + liveness comparison; only `{verified, badgeSig}` survives on the
+/// face check; only `{verified, badgeSig}` survives on the
 /// directory row.
 class ApiEndpoints {
   ApiEndpoints._();
 
   static String get baseUrl => EnvironmentConfig.baseUrl;
 
-  // --- Identity verification (Rekognition Face Liveness + CompareFaces) ---
+  // --- Server settings ------------------------------------------------------
+  static const String config = '/config';
+
+  // --- Sign-in (email code) --------------------------------------------------
+  static const String otpStart = '/auth/otp/start';
+  static const String otpVerify = '/auth/otp/verify';
+  static const String refresh = '/auth/refresh';
+  static const String logout = '/auth/logout';
+
+  // --- Calls -----------------------------------------------------------------
+  /// Short-lived STUN/TURN servers and credentials.
+  static const String iceServers = '/calls/ice';
+
+  // --- Identity verification ------------------------------------------------
   static const String verificationStart = '/verification/start';
   static const String verificationComplete = '/verification/complete';
 
@@ -26,11 +39,6 @@ class ApiEndpoints {
 
   // --- Account ---------------------------------------------------------------
   /// DELETE — erase the cloud side of the account (directory row, queued
-  /// envelopes, the Cognito user itself).
+  /// envelopes, the sign-in itself).
   static const String account = '/account';
-
-  // --- IoT live channel -----------------------------------------------------
-  /// Attaches the stage's IoT policy to the caller's Cognito identity —
-  /// required before the first MQTT connect can authorize.
-  static const String iotAttach = '/iot/attach';
 }

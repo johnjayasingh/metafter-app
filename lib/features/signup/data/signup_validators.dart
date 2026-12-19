@@ -35,15 +35,4 @@ class SignupValidators {
     if (!_emailRe.hasMatch(v)) return 'Enter a valid email address';
     return null;
   }
-
-  /// Phone must be exactly 10 digits (India / default). Country-code aware
-  /// validation can be added later.
-  static String? phone(String? value, {bool required = true}) {
-    final v = (value ?? '').replaceAll(RegExp(r'\s+'), '');
-    if (v.isEmpty) return required ? 'Please enter your phone number' : null;
-    if (!RegExp(r'^\d{10}$').hasMatch(v)) {
-      return 'Phone number must be exactly 10 digits';
-    }
-    return null;
-  }
 }

@@ -8,7 +8,7 @@ import 'transport_client.dart';
 /// directory and the TTL'd E2E-ciphertext mailbox.
 ///
 /// Every call goes through the shared [ApiClient] Dio singleton, which
-/// attaches the Cognito ID token and converts Dio failures into
+/// attaches the access token and converts Dio failures into
 /// [ApiException]s. Methods here throw those exceptions; the
 /// `RelayTransportClient` above translates them into its bool/best-effort
 /// contract.
@@ -17,17 +17,30 @@ class RelayApi {
 
   /// DELETE /v1/account — erase everything the cloud holds for this account:
   /// the directory row (public keys + push token), every queued envelope, and
-  /// the Cognito user. Called while the session is still valid, before the
+  /// the sign-in itself. Called while the session is still valid, before the
   /// local wipe drops the credentials it needs.
   Future<void> deleteAccount() async {
     await _api.delete(ApiEndpoints.account);
   }
 
-  /// POST /v1/iot/attach — attach the stage's IoT policy to my Cognito
-  /// identity. Required once per identity before the first MQTT connect can
-  /// authorize; idempotent thereafter.
-  Future<void> attachIotPolicy(String identityId) async {
-    await _api.post(ApiEndpoints.iotAttach, data: {'identityId': identityId});
+  /// GET /v1/config — this server's live-channel address and topic stage.
+  Future<ServerConfig> fetchConfig() async {
+    final res = await _api.get<dynamic>(ApiEndpoints.config);
+    final d = res.data as Map;
+    return ServerConfig(
+      stage: d['stage'] as String,
+      mqttUrl: d['mqttUrl'] as String,
+    );
+  }
+
+  /// GET /v1/calls/ice — STUN/TURN servers with short-lived credentials, in
+  /// the shape WebRTC expects.
+  Future<List<Map<String, dynamic>>> fetchIceServers() async {
+    final res = await _api.get<dynamic>(ApiEndpoints.iceServers);
+    return [
+      for (final server in (res.data as Map)['iceServers'] as List)
+        (server as Map).cast<String, dynamic>(),
+    ];
   }
 
   /// POST /v1/directory — publish/rotate my public key bundle + push token.
@@ -92,4 +105,15 @@ class RelayApi {
       // Gone already — the goal (no server copy) is achieved.
     }
   }
+}
+
+/// What a server tells the app about itself.
+class ServerConfig {
+  const ServerConfig({required this.stage, required this.mqttUrl});
+
+  /// Part of the topic names: `metafter/<stage>/u/<sub>/inbox`.
+  final String stage;
+
+  /// `wss://host[:port]/mqtt`.
+  final String mqttUrl;
 }

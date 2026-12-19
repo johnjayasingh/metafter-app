@@ -123,6 +123,17 @@ class PushService {
     }
   }
 
+  /// Drop this install's address, so pushes for the old account stop.
+  Future<void> deleteToken() async {
+    _token = null;
+    if (!_initialized) return;
+    try {
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (e) {
+      debugPrint('Push token delete failed: $e');
+    }
+  }
+
   /// Provisional counts as granted: iOS quiet notifications still deliver.
   static bool _granted(AuthorizationStatus status) =>
       status == AuthorizationStatus.authorized ||

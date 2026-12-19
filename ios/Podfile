@@ -1,5 +1,5 @@
 # Uncomment this line to define a global platform for your project
-platform :ios, '15.0'
+platform :ios, '15.5' # ML Kit face detection
 
 # Suppress warning about master specs repo
 warn_for_unused_master_specs_repo = false
@@ -42,11 +42,11 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
-    # Newer Xcode rejects pod deployment targets below 15.0
+    # Newer Xcode rejects pod deployment targets below 15.0; ML Kit needs 15.5
     target.build_configurations.each do |config|
       current = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
-      if current.nil? || current.to_f < 15.0
-        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+      if current.nil? || current.to_f < 15.5
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
       end
     end
   end

@@ -6,7 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../features/signup/data/signup_draft.dart';
-import '../auth/cognito_auth_service.dart';
+import '../auth/otp_auth_service.dart';
 import '../crypto/crypto_service.dart';
 // NOTE: the three imports below are provided by the db / proximity /
 // transport modules (built in parallel to their contracts). If a path or
@@ -230,9 +230,19 @@ Future<void> connectTransport() async {
   }
 }
 
-/// Wipe all on-device state on sign-out / session-timeout / account change
-/// (finding [10]). main.dart's `onSessionTimeout` calls this — the name and
-/// signature are a cross-agent contract, do not rename.
+/// Whose data this phone holds, compared with the account that just signed in.
+enum LocalAccount { none, same, other }
+
+LocalAccount localAccountFor(String sub) {
+  final profile =
+      AppServices.isReady ? AppServices.I.profile.profile.value : null;
+  if (profile == null) return LocalAccount.none;
+  return profile.sub == sub ? LocalAccount.same : LocalAccount.other;
+}
+
+/// Wipe all on-device state on sign-out, or when the user lets a different
+/// account replace the one on this phone (finding [10]). Never call it for an
+/// ended session: nothing here can be downloaded again.
 ///
 /// Ends any active discoverable session (so the engine stops advertising a
 /// card that is about to vanish), deletes every table, drops the crypto key
@@ -277,6 +287,17 @@ Future<void> wipeLocalData() async {
   _messages?.refresh();
 }
 
+/// Make room for a different account after the user agreed to lose the one on
+/// this phone. The new account is already signed in.
+Future<void> replaceLocalAccount() async {
+  final photoPaths = <String>[?SignupDraft.instance.photoPath];
+  // The old account's directory row still points at this phone.
+  await PushService.instance.deleteToken();
+  if (AppServices.isReady) await AppServices.I.transport.disconnect();
+  await wipeLocalData();
+  await _deleteProfilePhotos(photoPaths);
+}
+
 /// Full user-initiated sign-out.
 ///
 /// MetAfter is local-first: the cloud holds auth and blindly relays sealed
@@ -285,10 +306,8 @@ Future<void> wipeLocalData() async {
 /// destructive and irreversible — callers MUST confirm with the user first
 /// (see `_confirmLogout` in ProfileSettingsScreen).
 ///
-/// Order matters. [wipeLocalData] runs first, while the Cognito session is
-/// still valid, so `session.end()` can tell the relay to stop advertising
-/// before we drop the credentials it needs. Only then do we revoke auth, clear
-/// the persisted signup draft, and delete the profile photo off disk.
+/// Order matters: the cloud copy goes while the session can still authorize it,
+/// then the session, then everything on this phone.
 ///
 /// Every step is individually guarded: a failure partway through must not
 /// leave the user stuck in a signed-in-looking app with half-deleted data, so
@@ -300,16 +319,26 @@ Future<void> signOutAndWipe() async {
     ?SignupDraft.instance.selfiePath,
   ];
 
-  // Cloud erasure FIRST, while the Cognito session is still valid: the
+  // Cloud erasure FIRST, while the session is still valid: the
   // "delete everything" dialog promises exactly this, and without the call
   // the directory row (public keys, push token), any queued envelopes, and
-  // the Cognito user itself all lived on after "Delete & Log Out".
+  // the sign-in itself all lived on after "Delete & Log Out".
   try {
     await RelayApi().deleteAccount();
   } catch (e) {
     // Best-effort: offline deletion still wipes the device; the cloud row
     // expires via the mailbox TTL and the next signup overwrites directory.
     debugPrint('signOutAndWipe: cloud account deletion failed: $e');
+  }
+
+  // A fresh token for the next account: this one's must stop working even if
+  // the server could not be reached above.
+  await PushService.instance.deleteToken();
+
+  try {
+    await OtpAuthService.instance.signOut();
+  } catch (e) {
+    debugPrint('signOutAndWipe: signOut failed: $e');
   }
 
   // Tear the relay down so the next account in this process cannot inherit
@@ -328,21 +357,19 @@ Future<void> signOutAndWipe() async {
   }
 
   try {
-    await CognitoAuthService.instance.signOut();
-  } catch (e) {
-    debugPrint('signOutAndWipe: cognito signOut failed: $e');
-  }
-
-  try {
     await SignupDraft.instance.signOut();
   } catch (e) {
     debugPrint('signOutAndWipe: draft signOut failed: $e');
   }
 
-  // Belt and braces: drops anything the individual wipes above missed —
-  // crypto.*, cognito.*, and the app's own token keys all share this store.
+  // Belt and braces: drops anything the individual wipes above missed. This
+  // also removes the keys wipeLocalData just made, so make them again: an
+  // account created before the next restart would otherwise publish keys that
+  // are gone after it, and lose every message sent to it.
   try {
     await SecureStorageService().clearAll();
+    await CryptoService.instance.wipe();
+    await CryptoService.instance.init();
   } catch (e) {
     debugPrint('signOutAndWipe: secure storage clear failed: $e');
   }

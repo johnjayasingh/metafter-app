@@ -45,7 +45,7 @@ class SessionTimeoutDialog extends StatelessWidget {
             
             // Message
             Text(
-              'Your session has expired due to inactivity. Please sign in again to continue.',
+              'Please sign in again to continue. Your messages and connections are still on this phone.',
               style: AppTextStyles.bodyMedium.copyWith(
                 color: AppColors.textSecondary,
               ),

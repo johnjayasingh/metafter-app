@@ -21,7 +21,7 @@ class Envelope {
   /// Unique envelope id (uuid v4) — used for mailbox ACK/dedup.
   final String id;
 
-  /// Recipient account id (Cognito sub).
+  /// Recipient account id.
   final String to;
 
   /// One of [EnvelopeKind].

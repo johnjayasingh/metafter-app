@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/auth/cognito_auth_service.dart';
+import '../../../../core/auth/otp_auth_service.dart';
 import '../../../../core/domain/models.dart';
 import '../../../../core/face/face_verification_service.dart';
-import '../../../../core/network/profile_api.dart';
+import '../../../../core/network/verification_api.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/services/app_services.dart';
 import '../../../../core/services/bootstrap_services.dart';
 import '../../../../core/services/push_service.dart';
-import '../../../../core/storage/secure_storage_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../data/signup_draft.dart';
 import '../widgets/metafter_primary_button.dart';
@@ -34,7 +33,7 @@ class SignupVerifyingScreen extends StatefulWidget {
 class _SignupVerifyingScreenState extends State<SignupVerifyingScreen> {
   final _draft = SignupDraft.instance;
   _VerifyState _state = _VerifyState.verifying;
-  IdentityVerificationResult? _result;
+  VerificationResult? _result;
   bool _submitting = false;
 
   @override
@@ -60,19 +59,13 @@ class _SignupVerifyingScreenState extends State<SignupVerifyingScreen> {
       await connectTransport();
     }
 
-    // 4. Resolve the verification verdict (if a liveness session ran).
+    // 4. Resolve the verification verdict (if a face scan ran).
     await _resolve();
   }
 
   Future<void> _saveLocalProfile() async {
     try {
-      String? sub;
-      try {
-        sub = await CognitoAuthService.instance.currentSub();
-      } catch (e) {
-        debugPrint('currentSub failed: $e');
-      }
-      sub ??= await SecureStorageService().getUserId();
+      final sub = await OtpAuthService.instance.currentSub();
       if (sub == null || sub.isEmpty) {
         debugPrint('No sub available — profile save deferred');
         return;
@@ -100,17 +93,19 @@ class _SignupVerifyingScreenState extends State<SignupVerifyingScreen> {
   }
 
   Future<void> _resolve() async {
-    final sessionId = _draft.livenessSessionId;
-    final photoKey = _draft.verificationPhotoKey;
-    if (sessionId == null || photoKey == null) {
-      // Liveness was skipped / unavailable — nothing to resolve.
+    final capture = _draft.faceCapture;
+    final photoPath = _draft.photoPath ?? '';
+    // One attempt only: the server forgets a challenge once it was used.
+    _draft.faceCapture = null;
+    if (capture == null || photoPath.isEmpty) {
+      // The scan was skipped, or there is no photo to compare with.
       if (mounted) setState(() => _state = _VerifyState.skipped);
       return;
     }
     if (mounted) setState(() => _state = _VerifyState.verifying);
     try {
       final result =
-          await FaceVerificationService.instance.resolve(sessionId, photoKey);
+          await FaceVerificationService.instance.resolve(capture, photoPath);
       if (result.verified) {
         final badgeSig = result.badgeSig;
         if (badgeSig != null && badgeSig.isNotEmpty && AppServices.isReady) {
@@ -163,14 +158,22 @@ class _SignupVerifyingScreenState extends State<SignupVerifyingScreen> {
       case _VerifyState.verified:
         return 'Your identity is verified. You can start meeting people around you.';
       case _VerifyState.failed:
-        final reason = _result?.reason;
-        if (reason == 'liveness_failed') {
-          return 'The face scan didn’t pass our liveness check. Please try again in good lighting.';
-        }
-        if (reason == 'face_mismatch') {
-          return 'Your face scan didn’t match your profile photo. Try again, or continue and verify later.';
-        }
-        return 'We couldn’t verify your identity right now. You can try again or continue and verify later.';
+        return switch (_result?.reason) {
+          'spoof' =>
+            'The face scan didn’t pass our live-person check. Try again in good lighting, without anything covering your face.',
+          'face_mismatch' =>
+            'Your face scan didn’t match your profile photo. Try again, or use a clearer photo of yourself.',
+          'multiple_faces' =>
+            'We saw more than one face. Scan again on your own, with a profile photo that shows only you.',
+          'no_face' =>
+            'We couldn’t find a face in the scan or in your profile photo. Try again with a clear photo of yourself.',
+          'wrong_pose' || 'inconsistent_frames' =>
+            'The face scan wasn’t clear enough. Try again and follow the prompts slowly.',
+          'bad_image' =>
+            'We couldn’t read your profile photo. Go back and choose another one.',
+          _ =>
+            'We couldn’t verify your identity right now. You can try again or continue and verify later.',
+        };
       case _VerifyState.skipped:
         return 'You can verify your identity anytime from your profile to unlock a verified badge.';
     }

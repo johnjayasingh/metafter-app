@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/auth/cognito_auth_service.dart';
+import '../../../../core/auth/otp_auth_service.dart';
 import '../../../../core/routes/app_router.dart';
 import '../../../../core/services/app_services.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -25,32 +25,25 @@ class _SplashScreenState extends State<SplashScreen> {
     _decideNext();
   }
 
-  /// Routes returning users straight to home. "Logged in" means either the
-  /// legacy onboarded flag is set, OR a real Cognito session survived and a
-  /// local profile exists — the latter covers users whose signup was
-  /// interrupted before the final "Done" (so the flag was never persisted)
-  /// yet who are genuinely authenticated. The session check runs alongside a
-  /// minimum splash delay so the brand mark still shows for a beat.
+  /// Signed-in users with an account on this phone go straight home. If the
+  /// data is here but the sign-in is not (it ended, or an update replaced how
+  /// sign-in works), ask for the email again; the data stays. The check is
+  /// local, so it gives the same answer offline.
   Future<void> _decideNext() async {
-    final results = await Future.wait<Object?>([
-      Future(() async {
-        try {
-          return await CognitoAuthService.instance.isSignedIn();
-        } catch (_) {
-          return false;
-        }
-      }),
+    final (signedIn, _) = await (
+      OtpAuthService.instance.isSignedIn().catchError((Object _) => false),
       Future<void>.delayed(const Duration(milliseconds: 1800)),
-    ]);
+    ).wait;
     if (!mounted) return;
 
-    final signedIn = results[0] == true;
-    final hasProfile =
-        AppServices.isReady && AppServices.I.profile.profile.value != null;
-    final onboarded = SignupDraft.instance.isOnboarded;
-    final loggedIn = onboarded || (signedIn && hasProfile);
+    final hasAccount = SignupDraft.instance.isOnboarded ||
+        (AppServices.isReady && AppServices.I.profile.profile.value != null);
 
-    context.go(loggedIn ? AppRouter.home : AppRouter.onboarding);
+    context.go(switch ((hasAccount, signedIn)) {
+      (true, true) => AppRouter.home,
+      (true, false) => AppRouter.signupBasics,
+      (false, _) => AppRouter.onboarding,
+    });
   }
 
   @override

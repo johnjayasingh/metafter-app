@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../repositories/repositories.dart';
 import '../transport/envelope.dart';
+import '../transport/relay_api.dart';
 import '../transport/transport_client.dart';
 import 'envelope_codec.dart';
 
@@ -18,9 +19,8 @@ enum CallPhase { ringing, incoming, connecting, connected, ended, failed }
 /// Signalling rides the existing E2E envelope relay (offer/answer/ICE as
 /// `call.signal` envelopes), so the live MQTT channel makes the callee ring
 /// in real time and the store-and-forward mailbox covers brief gaps. Media
-/// is peer-to-peer SRTP via Google STUN; without a TURN server (a cost
-/// decision) calls connect on the same network and most home NATs, but some
-/// strict corporate/cellular NATs will fail — surface as "couldn't connect".
+/// is peer-to-peer SRTP. Our own server provides STUN, and TURN relays the
+/// (still encrypted) media when two networks refuse a direct path.
 class CallService {
   CallService({
     required TransportClient transport,
@@ -28,11 +28,13 @@ class CallService {
     required ProfileRepository profile,
     required SettingsRepository settings,
     EnvelopeCodec? codec,
+    Future<List<Map<String, dynamic>>> Function()? iceServers,
   })  : _transport = transport,
         _connections = connections,
         _profile = profile,
         _settings = settings,
-        _codec = codec ?? EnvelopeCodec();
+        _codec = codec ?? EnvelopeCodec(),
+        _fetchIceServers = iceServers ?? RelayApi().fetchIceServers;
 
   final TransportClient _transport;
   final ConnectionRepository _connections;
@@ -40,12 +42,20 @@ class CallService {
   final SettingsRepository _settings;
   final EnvelopeCodec _codec;
 
-  static const _iceServers = {
-    'iceServers': [
-      {'urls': 'stun:stun.l.google.com:19302'},
-      {'urls': 'stun:stun1.l.google.com:19302'},
-    ],
-  };
+  final Future<List<Map<String, dynamic>>> Function() _fetchIceServers;
+
+  /// Fetched per call because the credentials expire. Without them a call can
+  /// still connect between two phones on the same network, so go on.
+  Future<Map<String, dynamic>> _peerConfig() async {
+    try {
+      final servers =
+          await _fetchIceServers().timeout(const Duration(seconds: 5));
+      return {'iceServers': servers};
+    } catch (e) {
+      debugPrint('CallService: no ICE servers, same-network calls only: $e');
+      return {'iceServers': <Map<String, dynamic>>[]};
+    }
+  }
 
   // -- live call state -------------------------------------------------------
 
@@ -105,6 +115,8 @@ class CallService {
         return false;
       }
       return true;
+    } on _CallOver {
+      return false;
     } catch (e) {
       debugPrint('CallService: startCall failed: $e');
       await _teardown(CallPhase.failed);
@@ -190,6 +202,8 @@ class CallService {
       final answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       await _signal(to, {'signal': 'answer', 'sdp': answer.sdp});
+    } on _CallOver {
+      // Nothing left to clean up.
     } catch (e) {
       debugPrint('CallService: accept failed: $e');
       await _teardown(CallPhase.failed);
@@ -245,7 +259,9 @@ class CallService {
   }
 
   Future<RTCPeerConnection> _createPeer() async {
-    final pc = await createPeerConnection(_iceServers);
+    final config = await _peerConfig();
+    if (_localStream == null) throw const _CallOver();
+    final pc = await createPeerConnection(config);
     _pc = pc;
     _remoteDescriptionSet = false;
     for (final track in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
@@ -345,4 +361,9 @@ class CallService {
       }
     });
   }
+}
+
+/// The call was hung up while it was still being set up.
+class _CallOver implements Exception {
+  const _CallOver();
 }

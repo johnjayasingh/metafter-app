@@ -125,7 +125,8 @@ class _SignupPhotoScreenState extends State<SignupPhotoScreen> {
       final XFile? file = await _picker.pickImage(
         source: ImageSource.gallery,
         imageQuality: 85,
-        maxWidth: 1600,
+        maxWidth: 1280,
+        maxHeight: 1280,
       );
       if (!mounted) return;
       if (file == null) {

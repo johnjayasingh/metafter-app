@@ -5,6 +5,13 @@ class ApiException implements Exception {
   final int? statusCode;
   final dynamic data;
 
+  /// Machine-readable reason from the server's `{error: {code, details}}`.
+  String? code;
+  Map<String, dynamic> details = const {};
+
+  /// Seconds the server asked us to wait (429 responses).
+  int? get retryAfterSec => (details['retryAfterSec'] as num?)?.toInt();
+
   ApiException({
     required this.message,
     this.statusCode,

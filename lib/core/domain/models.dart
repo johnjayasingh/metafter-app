@@ -57,7 +57,7 @@ class ProfileCard {
     this.mood,
   });
 
-  /// Stable account id (Cognito sub). Empty for cards captured before any
+  /// Stable account id. Empty for cards captured before any
   /// identity exchange (should not normally happen).
   final String sub;
   final String name;

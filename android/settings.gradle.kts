@@ -21,8 +21,6 @@ plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "8.11.1" apply false
     id("org.jetbrains.kotlin.android") version "2.2.20" apply false
-    // Compose compiler — lockstep with Kotlin; required by the Face Liveness UI.
-    id("org.jetbrains.kotlin.plugin.compose") version "2.2.20" apply false
     // Firebase Cloud Messaging — reads google-services.json per flavor.
     id("com.google.gms.google-services") version "4.4.2" apply false
 }

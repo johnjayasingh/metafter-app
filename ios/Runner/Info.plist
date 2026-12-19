@@ -30,23 +30,18 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>This app uses Bluetooth to discover people nearby during MetAfter sessions.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>This app uses Bluetooth to discover people nearby during MetAfter sessions.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>This app requires access to your camera for video meetings with legal advisors.</string>
+	<string>MetAfter uses your camera to confirm you match your profile photo, and for video calls.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>This app uses your location to discover people nearby during MetAfter sessions.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>This app requires access to your microphone for audio during video meetings with legal advisors.</string>
+	<string>MetAfter uses your microphone for audio and video calls.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>This app requires access to your photo library to upload signed will documents and other legal documents.</string>
+	<string>MetAfter uses your photo library so you can choose a profile photo.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

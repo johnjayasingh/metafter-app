@@ -5,7 +5,8 @@
 > Companion documents: [DESIGN_SPEC.md](DESIGN_SPEC.md) (the Figma-derived
 > product spec) and [`metafter-backend/ARCHITECTURE.md`](../../metafter-backend/ARCHITECTURE.md)
 > (the system architecture).
-> Last updated: 2026-07-07.
+> Last updated: 2026-12-16 (move off AWS; sections on sign-in, relay, calls,
+> verification and running it). Test counts in §6 are from July.
 
 ---
 
@@ -19,7 +20,7 @@ optional invitation note), and once connected you chat — end-to-end encrypted,
 over BLE when you're near each other and via a blind cloud relay when you're not.
 
 **The one rule (ARCHITECTURE.md §0):** user data lives on the device. The cloud
-holds only: your account id + phone (Cognito), your *public* keys + push token +
+holds only: your account id + email, your *public* keys + push token +
 verified badge (directory table), and E2E ciphertext in flight (mailbox table,
 72 h TTL, deleted on delivery ACK). The server cannot read messages, profiles,
 your crossed-paths history, or your social graph — they never leave the phone
@@ -35,10 +36,10 @@ in readable form.
 | Crypto | Ed25519 identity + X25519 agreement + HKDF + ChaCha20-Poly1305 sealing, rotating BLE ephemeral ids, canonical-JSON signatures; keys in Keychain/Keystore | `lib/core/crypto/crypto_service.dart` |
 | Local DB | sqflite `metafter.db` (7 tables) + reactive repositories (profile, encounters, requests, connections, messages/threads, settings) | `lib/core/db/` |
 | Proximity | `ProximityEngine` contract + **BleProximityEngine** (advertise + scan + GATT, real plugins) + **SimulatedProximityEngine** (10 personas with real crypto, drives local/dev flavors) + distance/direction estimators | `lib/core/proximity/` |
-| Transport | `RelayTransportClient`: MQTT-over-WSS (SigV4/IoT Core) + REST mailbox/directory, envelope dedupe, ACK-after-emit, backoff reconnect, polling fallback | `lib/core/transport/` |
+| Transport | `RelayTransportClient`: MQTT-over-WSS + REST mailbox/directory, envelope dedupe, ACK-after-emit, backoff reconnect | `lib/core/transport/` |
 | Services | SessionService (discoverable lifecycle), ConnectionService (BLE-first request/accept/decline/disconnect + Pro gating), MessageService (E2E send/receipts/reactions/disappearing), InboundHandler + EnvelopeRouter (single path for BLE and relay arrivals), composition root | `lib/core/services/` |
 | Screens | Every screen rewired from hardcoded mocks to the service layer, matching the design animations | `lib/features/**` |
-| Backend | Rebuilt transport-only: 2 DynamoDB tables (directory, mailbox+TTL), 8 routes, tightened IoT policy, ephemeral photo verification, account deletion; local Docker stack mirrors it | `metafter-backend/` |
+| Backend | One Docker Compose stack: sign-in, key directory, mailbox, live relay, face check, TURN and admin | `metafter-backend/` |
 | Tests | 126 Flutter tests (unit + widget) and 19 backend Jest tests; full E2E transport smoke against the local stack | `test/`, `metafter-backend/test/` |
 
 ## 3. Repository tour
@@ -60,7 +61,7 @@ core/
   utils/time_format.dart    Relative ages, clocks, date bands, countdowns
 features/
   onboarding/  splash + "Discover who's around you!"
-  signup/      basics → OTP → profile → photo → selfie(liveness) → verifying
+  signup/      basics → OTP → profile → photo → selfie(face scan) → verifying
   home/        home_shell (swipe carousel + Home/Meet + radar + pull-up sheet),
                discover_history, nearby_person_profile, connected_profile,
                find_person, connect_requests, all_messages, chat, call,
@@ -73,24 +74,28 @@ directly, and there are no per-screen person classes or mock lists left.
 
 ### Backend (`metafter-backend`)
 
-- `lib/stacks/` — CDK: auth (Cognito phone-OTP custom auth, unchanged), data
-  (directory + mailbox tables only), iot (per-user inbox-scoped MQTT policy),
-  storage (verification scratch bucket, 1-day lifecycles), api (8 routes).
-- `src/handlers/` — auth trio, `directory`, `mailbox`, `verification`,
-  `account`. The old profile/discovery/connections/messaging handlers are gone.
-- `src/local/` + `docker-compose.yml` — Express mirror of API Gateway,
-  DynamoDB-Local (in-memory), MinIO, Mosquitto; `X-Dev-User-Id` header auth.
+See its [README](../../metafter-backend/README.md),
+[ARCHITECTURE](../../metafter-backend/ARCHITECTURE.md) and
+[deployment guide](../../metafter-backend/deploy/README.md).
 
 ## 4. How each flow works
 
 ### Sign-up (§3 of the spec)
-Phone number → Cognito custom-auth OTP over SMS (define/create/verify lambda
-trio; email field collected but decorative — email auth is a spec gap, see §8).
+Email → 6-digit code by mail → signed in; the first code creates the account.
 Profile details and photo stay on the device. At the Verifying step the app:
 saves the local `MyProfile` row → publishes public keys to `/v1/directory` and
-connects the relay → runs photo verification (photo + Rekognition Face Liveness
-selfie compared **server-side, then both are deleted**; only a signed
-`verified` badge comes back) → `Done` is never blocked by any of this.
+connects the relay → submits the face scan. `Done` is never blocked by any of
+this.
+
+The face scan asks for three head poses in an order the server picks. ML Kit on
+the phone only guides the user; the server checks the poses, a live person, and
+the match with the profile photo, keeps none of the pictures, and returns a
+signed `verified` badge.
+
+A session ends only when the server says so, never because of a network error,
+and local data stays when it does. Signing back in with the same email carries
+on where it stopped. A different account has to agree to delete the one on the
+phone first.
 
 ### Discoverable session (Home ⇄ Meet)
 `SessionService.start()` reads your settings (duration 30 min–8 hrs, distance
@@ -132,8 +137,8 @@ drive the ✓/✓✓/✓✓-read ticks (read receipts honor the privacy toggle),
 reactions ride receipt envelopes, disappearing messages (off/24 h/7 d per
 thread) are deleted locally on both ends by a minute sweeper. Archive is a
 local flag with swipe gestures. Presence ("nearby" chip) is live BLE range.
-Audio/video call screens exist as an honest preview — media transport is a
-later milestone.
+Audio/video calls are WebRTC, signalled over the same envelopes; the server's
+TURN relay carries the media when two networks refuse a direct path.
 
 ### Find Person
 BLE gives no true angle-of-arrival, so the arrow is a guided hot/cold
@@ -153,61 +158,20 @@ purchase itself intentionally shows "coming soon" (no IAP wiring this phase).
 ### The relay (cloud), end to end
 `POST /v1/mailbox` validates the envelope shape (kind enum, ≤64 KB ciphertext),
 stores it under the recipient with a 72 h TTL, publishes it to the recipient's
-IoT topic (`metafter/<stage>/u/<sub>/inbox` — the IoT policy only lets a user
+MQTT topic (`metafter/<stage>/u/<sub>/inbox` — the broker only lets a user
 subscribe to *their own* inbox), and fires a **content-free** push ("You have
 something waiting on MetAfter"). Recipients ACK (`DELETE /v1/mailbox/{id}`)
 after processing, which erases the ciphertext. Undelivered envelopes expire.
 
 ## 5. Running it
 
-### Local (no AWS at all)
+See [README](../README.md#run) for the app and
+[deploy/README](../../metafter-backend/deploy/README.md) for the server.
 
-```bash
-# 1. Backend stack: Express API :3000, DynamoDB-Local :8000 (in-memory),
-#    MinIO :9000/:9001, Mosquitto :1883/:9002
-cd metafter-backend
-npm install && npm run build
-docker compose up -d          # init container creates tables + bucket
+## 6. Verification status (July 2026)
 
-# Smoke it (dev auth = X-Dev-User-Id header):
-curl -s -X POST localhost:3000/v1/directory -H 'X-Dev-User-Id: alice' \
-  -H 'Content-Type: application/json' \
-  -d '{"edPub":"ZWQ=","xPub":"eA=="}'
-
-# 2. App — local flavor uses the SimulatedProximityEngine (10 personas that
-#    appear on the radar, send requests, accept yours, and chat back with real
-#    E2E crypto) + mailbox polling (no MQTT/SigV4 locally).
-cd metafter-app
-flutter pub get
-./run-local.sh                # = flutter run -t lib/main_local.dart
-```
-
-The **dev** flavor (`./run-dev.sh`) also uses the simulated engine but talks to
-the deployed AWS dev stack (Cognito OTP, real relay over IoT MQTT). **uat/prod**
-flavors use the real `BleProximityEngine` and need their environment values
-filled in `lib/core/config/environment_config.dart` (currently TODO).
-
-### Tests
-
-```bash
-cd metafter-app && flutter analyze && flutter test    # 134 tests, 0 analyzer issues
-cd metafter-backend && npx tsc --noEmit && npm test   # 25 tests
-```
-
-### Deploying the backend
-
-```bash
-cd metafter-backend
-npx cdk synth -c env=dev            # verified clean
-npm run deploy:dev                  # deploys auth/data/storage/iot/api
-# prod: pass a real badge secret:  -c badgeSecret=<strong secret>
-```
-
-⚠️ Deploying over the old v0.1 stacks **deletes** the seven legacy tables
-(users/sessions/encounters/connections/requests/messages/devices) outside prod
-— that is the intended pivot, but it is destructive.
-
-## 6. Verification status
+Backend, relay and liveness entries below describe the AWS version. The current
+stack is covered by `metafter-backend/deploy/smoke.sh` and `test/live`.
 
 Verified in this environment:
 - `flutter analyze`: **0 issues** (lib + test). `dart analyze`: clean on every new module.
@@ -261,7 +225,7 @@ Needs physical devices (cannot be exercised here):
 
 ## 7. Security model (what an attacker gets)
 
-- **Server compromise**: phone numbers (Cognito), public keys, push tokens,
+- **Server compromise**: email addresses, public keys, push tokens,
   who has ciphertext waiting (recipient ids + sizes/timing), ≤72 h of
   undelivered ciphertext it cannot decrypt. No messages, no profiles, no
   social graph, no location/encounter history.
@@ -275,7 +239,7 @@ Needs physical devices (cannot be exercised here):
   liveness + face match; photos deleted immediately after the comparison.
 - Trade-offs accepted this phase (documented in ARCHITECTURE.md): no double
   ratchet (no per-message forward secrecy), SQLite not yet SQLCipher-encrypted
-  at rest, badge secret is a Lambda env var rather than KMS/Secrets Manager.
+  at rest.
 
 ## 8. Known limitations & open items
 
@@ -289,20 +253,18 @@ Needs physical devices (cannot be exercised here):
    Networking until the card loads). Photos never traverse BLE, so BLE-
    discovered peers show initials. Background BLE (state restoration,
    foreground service) is roadmap.
-3. **Email auth** — the spec allows email *or* phone; only phone-OTP exists.
-   The email field is collected but decorative.
+3. **Phone sign-in** — dropped; accounts are email only.
 4. **No retry queue** — a message that fails both BLE and relay stays in
    status "sending" with no automatic retry; accept responses are best-effort
    (no redelivery scheduler).
-5. **Calls are a preview** — the call screens simulate; no WebRTC.
+5. **Face scan** — raises the bar but does not prove presence: a modified app
+   could submit saved photos of someone else. Closing that needs app attestation.
 6. **Purchases** — Pro gates are real; checkout intentionally "coming soon".
-7. **Push is stubbed** — the mailbox handler calls the push port, but SNS
-   Platform Applications (APNs/FCM) are not provisioned; live MQTT + drains
-   cover foreground delivery meanwhile.
+7. **Push** — FCM works once the server has a service account; iOS also needs an
+   APNs key in Firebase.
 8. **No multi-device / backup** — uninstalling loses local data (explicit
    product stance; encrypted export is a roadmap item).
-9. **uat/prod configs** — `environment_config.dart` values are TODO until
-   those stacks are deployed.
+9. **Server hosts** — `environment_config.dart` has none yet; see README.
 10. **Incognito can't be toggled mid-session** — to avoid a false "you're
     hidden" state, the toggle is disabled while a session is active (end the
     session to change visibility).
@@ -327,10 +289,7 @@ architecture itself.
 
 1. Double-ratchet (per-message forward secrecy) for relay chats.
 2. SQLCipher for the local DB; encrypted export/backup with a user passphrase.
-3. WebRTC calls (signalling as another envelope kind).
-4. IAP + server-signed Pro entitlement in the directory row.
-5. APNs/FCM platform applications for real push.
-6. Background BLE strategies; UWB ranging where hardware allows (real Find
+3. IAP + server-signed Pro entitlement in the directory row.
+4. Background BLE strategies; UWB ranging where hardware allows (real Find
    Person bearings).
-7. Email OTP auth channel; OTP resend/cooldown UX.
-8. Block/report flows.
+5. Block/report flows.

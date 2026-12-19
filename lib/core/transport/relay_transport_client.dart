@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:amazon_cognito_identity_dart_2/sig_v4.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mqtt_client/mqtt_client.dart';
 import 'package:mqtt_client/mqtt_server_client.dart';
 
-import '../auth/cognito_auth_service.dart';
-import '../config/environment_config.dart';
+import '../auth/otp_auth_service.dart';
 import '../network/api_exceptions.dart';
 import 'envelope.dart';
 import 'relay_api.dart';
@@ -15,50 +13,40 @@ import 'transport_client.dart';
 
 /// Production [TransportClient] (ARCHITECTURE.md §4).
 ///
-/// * **Live channel** — MQTT over WSS against AWS IoT Core, authenticated
-///   with a SigV4-presigned URL built from Identity Pool credentials, and
-///   subscribed to `metafter/<stage>/u/<mySub>/inbox` at QoS 1.
+/// * **Live channel** — MQTT over WSS at the address from `GET /v1/config`.
+///   The user name is my account id, the password a fresh access token; the
+///   server only lets me subscribe to `metafter/<stage>/u/<mySub>/inbox`.
 /// * **Durable channel** — the REST mailbox via [RelayApi]. Every inbound
 ///   envelope (live or drained) is deduped by id and best-effort ACKed after
 ///   emission so the server copy is deleted.
-/// * **No IoT endpoint** (`EnvironmentConfig.iotEndpoint` empty — the local
-///   docker-compose flavor, and stages not yet deployed): MQTT is skipped
-///   entirely and the mailbox is polled every [_pollInterval] while
-///   connected. [isConnected] stays false in that mode by design — it
-///   reports the *live* channel only.
 ///
-/// Reconnects with exponential backoff (2 s → 60 s, jittered); AWS
-/// credentials are re-fetched on every attempt because they expire.
+/// Reconnects with exponential backoff (2 s → 60 s, jittered); the token is
+/// fetched on every attempt because it expires.
 class RelayTransportClient implements TransportClient {
-  /// [api] and [random] are injectable for tests only; production code uses
-  /// the defaults.
-  RelayTransportClient({RelayApi? api, Random? random})
+  /// The parameters are injectable for tests only; production code uses the
+  /// defaults.
+  RelayTransportClient({RelayApi? api, OtpAuthService? auth, Random? random})
       : _api = api ?? RelayApi(),
+        _auth = auth ?? OtpAuthService.instance,
         _random = random ?? Random();
 
-  static const String _sigV4Service = 'iotdevicegateway';
-  static const Duration _pollInterval = Duration(seconds: 15);
-
   final RelayApi _api;
+  final OtpAuthService _auth;
   final Random _random;
   final LruIdSet _seen = LruIdSet();
   final StreamController<Envelope> _inbound =
       StreamController<Envelope>.broadcast();
 
   MqttServerClient? _mqtt;
-  Timer? _pollTimer;
   Timer? _reconnectTimer;
   int _reconnectAttempt = 0;
 
-  /// True between [connect] and [disconnect] — the reconnect/poll machinery
-  /// only runs while set.
+  /// True between [connect] and [disconnect] — the reconnect machinery only
+  /// runs while set.
   bool _wantConnected = false;
 
-  /// IdentityId the IoT policy was last attached to in this process.
-  String? _attachedIdentityId;
-
-  /// Whether this flavor has a live MQTT channel at all.
-  bool get _mailboxPollingOnly => EnvironmentConfig.iotEndpoint.isEmpty;
+  /// Fetched once; a server does not change its address while we run.
+  ServerConfig? _config;
 
   @override
   Stream<Envelope> get inbound => _inbound.stream;
@@ -72,15 +60,12 @@ class RelayTransportClient implements TransportClient {
     if (_wantConnected) return; // idempotent
     _wantConnected = true;
 
-    if (_mailboxPollingOnly) {
-      _pollTimer = Timer.periodic(_pollInterval, (_) => drainMailbox());
+    final ok = await _connectMqtt();
+    if (!_wantConnected) return _teardownMqtt(); // signed out meanwhile
+    if (ok) {
+      _reconnectAttempt = 0;
     } else {
-      final ok = await _connectMqtt();
-      if (ok) {
-        _reconnectAttempt = 0;
-      } else {
-        _scheduleReconnect();
-      }
+      _scheduleReconnect();
     }
     await drainMailbox();
   }
@@ -90,8 +75,6 @@ class RelayTransportClient implements TransportClient {
     _wantConnected = false;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
-    _pollTimer?.cancel();
-    _pollTimer = null;
     _reconnectAttempt = 0;
     _teardownMqtt();
   }
@@ -112,7 +95,7 @@ class RelayTransportClient implements TransportClient {
     try {
       envelopes = await _api.mailboxDrain();
     } on ApiException {
-      // Best-effort: the next poll/foreground/reconnect drain retries.
+      // Best-effort: the next foreground/reconnect drain retries.
       return;
     }
     for (final envelope in envelopes) {
@@ -168,48 +151,29 @@ class RelayTransportClient implements TransportClient {
     }
   }
 
-  // --- live channel (MQTT over WSS, SigV4) ---------------------------------
+  // --- live channel (MQTT over WSS) ----------------------------------------
 
-  /// One connection attempt. Fetches *fresh* Identity Pool credentials
-  /// (they expire, so a presigned URL cannot be reused across attempts),
-  /// builds the SigV4 WSS URL and subscribes my inbox topic at QoS 1.
+  /// One connection attempt, subscribing to my inbox topic at QoS 1. Returns
+  /// false on any failure; nothing may escape, because an exception here would
+  /// end the retry chain for the rest of the session.
   Future<bool> _connectMqtt() async {
-    final auth = CognitoAuthService.instance;
-    final AwsSessionCredentials? creds;
+    final ServerConfig config;
     final String? sub;
+    final String? token;
     try {
-      creds = await auth.awsCredentials();
-      sub = await auth.currentSub();
+      config = _config ??= await _api.fetchConfig();
+      sub = await _auth.currentSub();
+      token = await _auth.accessToken();
     } catch (e) {
-      // A credentials fetch over a flaky network throws (SocketException via
-      // CognitoClientException) rather than returning null. Left uncaught it
-      // escaped the reconnect timer as an unhandled async exception and KILLED
-      // the backoff loop — the relay then stayed down for the rest of the
-      // session. Treat it like any other failed attempt.
-      debugPrint('RelayTransport: credentials fetch failed: $e');
+      debugPrint('RelayTransport: could not prepare the connection: $e');
       return false;
     }
-    if (creds == null || sub == null) return false;
+    if (sub == null || token == null) return false; // signed out
 
-    // AWS IoT authorizes a Cognito identity only when an IoT policy is
-    // attached to it (evaluated in addition to the identity-pool role
-    // policy). Without this attach, every MQTT connect is rejected and the
-    // relay silently degrades to a single mailbox drain per app launch.
-    // Once per identity per process is enough; failures fall through to the
-    // connect attempt, whose own failure path already schedules a retry.
-    final identityId = creds.identityId;
-    if (identityId != null && _attachedIdentityId != identityId) {
-      try {
-        await _api.attachIotPolicy(identityId);
-        _attachedIdentityId = identityId;
-      } catch (e) {
-        debugPrint('RelayTransport: iot policy attach failed: $e');
-      }
-    }
-
-    final url = _signedWssUrl(creds);
+    final url = Uri.parse(config.mqttUrl);
     final clientId = '$sub-${_random.nextInt(1 << 32)}';
-    final client = MqttServerClient.withPort(url, clientId, 443)
+    final client = MqttServerClient.withPort(
+        config.mqttUrl, clientId, url.hasPort ? url.port : 443)
       ..useWebSocket = true
       ..secure = false // TLS is carried by the wss:// scheme in the URL
       ..websocketProtocols = ['mqtt']
@@ -221,7 +185,7 @@ class RelayTransportClient implements TransportClient {
 
     _mqtt = client;
     try {
-      await client.connect();
+      await client.connect(sub, token);
     } catch (_) {
       client.disconnect();
       if (identical(_mqtt, client)) _mqtt = null;
@@ -233,8 +197,8 @@ class RelayTransportClient implements TransportClient {
     }
 
     client.updates?.listen(_onMqttMessages);
-    final stage = EnvironmentConfig.backendStage;
-    client.subscribe('metafter/$stage/u/$sub/inbox', MqttQos.atLeastOnce);
+    client.subscribe(
+        'metafter/${config.stage}/u/$sub/inbox', MqttQos.atLeastOnce);
     return true;
   }
 
@@ -292,45 +256,6 @@ class RelayTransportClient implements TransportClient {
     final baseMs = min(2000 * (1 << min(attempt, 10)), 60000);
     final jitteredMs = (baseMs * (0.5 + 0.5 * jitter)).round();
     return Duration(milliseconds: jitteredMs.clamp(2000, 60000));
-  }
-
-  /// Builds the SigV4-presigned `wss://<endpoint>/mqtt?...` URL that AWS IoT
-  /// requires for WebSocket connections authenticated with temporary creds.
-  String _signedWssUrl(AwsSessionCredentials creds) {
-    final host = EnvironmentConfig.iotEndpoint;
-    final region = EnvironmentConfig.region;
-    final datetime = SigV4.generateDatetime();
-    final credentialScope =
-        SigV4.buildCredentialScope(datetime, region, _sigV4Service);
-
-    final queryParams = <String, String>{
-      'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
-      'X-Amz-Credential': '${creds.accessKeyId}/$credentialScope',
-      'X-Amz-Date': datetime,
-      'X-Amz-SignedHeaders': 'host',
-    };
-
-    final canonicalRequest = SigV4.buildCanonicalRequest(
-      'GET',
-      '/mqtt',
-      queryParams,
-      {'host': host},
-      '',
-    );
-    final stringToSign = SigV4.buildStringToSign(
-      datetime,
-      credentialScope,
-      SigV4.hashCanonicalRequest(canonicalRequest),
-    );
-    final signingKey = SigV4.calculateSigningKey(
-        creds.secretAccessKey, datetime, region, _sigV4Service);
-    final signature = SigV4.calculateSignature(signingKey, stringToSign);
-
-    final canonicalQuery = SigV4.buildCanonicalQueryString(queryParams);
-    final securityToken = Uri.encodeQueryComponent(creds.sessionToken);
-    return 'wss://$host/mqtt?$canonicalQuery'
-        '&X-Amz-Signature=$signature'
-        '&X-Amz-Security-Token=$securityToken';
   }
 }
 

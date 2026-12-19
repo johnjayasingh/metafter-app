@@ -1,58 +1,69 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
-import '../auth/cognito_auth_service.dart';
-import '../config/environment_config.dart';
-import '../network/profile_api.dart';
-import 'face_liveness_channel.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
 
-/// Orchestrates signup identity verification against the stateless backend
-/// (`/v1/verification/*`):
-///   start (liveness session + presigned photo PUT) → upload reference photo
-///   → run native liveness UI → resolve via `complete(sessionId, photoKey)`.
+import '../network/verification_api.dart';
+
+/// Frames captured for one verification attempt, waiting to be submitted.
+class FaceCapture {
+  const FaceCapture({required this.challengeId, required this.frames});
+
+  final String challengeId;
+
+  /// One JPEG per pose, in the order the server asked for.
+  final List<Uint8List> frames;
+}
+
+/// The two server steps around the face scan.
 class FaceVerificationService {
   FaceVerificationService._();
   static final FaceVerificationService instance = FaceVerificationService._();
 
+  /// The server refuses pictures whose base64 is longer than 1.4 million
+  /// characters.
+  static const int maxImageBytes = 1000 * 1000;
+  static const int _maxWidth = 1024;
+
   final VerificationApi _api = VerificationApi();
 
-  /// Opens a verification attempt, uploads the reference photo to the
-  /// presigned URL, and presents the native liveness UI. Returns the session
-  /// (id + photoKey) to later [resolve]. Throws [FaceLivenessException] if
-  /// liveness can't run (unavailable devices stay skippable — callers catch
-  /// `isUnavailable`).
-  Future<VerificationSession> startLiveness({String? photoPath}) async {
-    final creds = await CognitoAuthService.instance.awsCredentials();
-    if (creds == null) {
-      throw FaceLivenessException(
-        'no_credentials',
-        'Could not obtain AWS credentials. Please sign in again.',
+  Future<VerificationChallenge> start() => _api.start();
+
+  Future<VerificationResult> resolve(
+          FaceCapture capture, String photoPath) async =>
+      _api.complete(
+        challengeId: capture.challengeId,
+        frames: capture.frames,
+        photo: await toUploadJpeg(await File(photoPath).readAsBytes()),
       );
-    }
 
-    final session = await _api.start();
+  /// The server takes JPEG only, up to [maxImageBytes]. Gallery pictures can
+  /// be PNG screenshots or large, so convert what does not fit.
+  static Future<Uint8List> toUploadJpeg(Uint8List image) async {
+    final isJpeg = image.length > 3 &&
+        image[0] == 0xFF &&
+        image[1] == 0xD8 &&
+        image[2] == 0xFF;
+    if (isJpeg && image.length <= maxImageBytes) return image;
 
-    // The backend matches the live frame against this reference photo, so it
-    // must be uploaded before the session is completed. It lives only under
-    // a tmp/ key and is deleted server-side after the comparison.
-    if (photoPath != null && photoPath.isNotEmpty) {
-      await _api.uploadPhoto(File(photoPath), session.photoUploadUrl);
-    }
-
-    await FaceLivenessChannel.start(
-      sessionId: session.sessionId,
-      region: EnvironmentConfig.region,
-      accessKeyId: creds.accessKeyId,
-      secretAccessKey: creds.secretAccessKey,
-      sessionToken: creds.sessionToken,
+    final codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(image),
+      getTargetSize: (w, h) =>
+          ui.TargetImageSize(width: w > _maxWidth ? _maxWidth : null),
     );
-    return session;
-  }
-
-  /// Resolves the server-side verdict for a completed liveness session.
-  Future<IdentityVerificationResult> resolve(
-    String sessionId,
-    String photoKey,
-  ) {
-    return _api.complete(sessionId, photoKey);
+    final picture = (await codec.getNextFrame()).image;
+    final pixels = await picture.toByteData();
+    final (width, height) = (picture.width, picture.height);
+    picture.dispose();
+    codec.dispose();
+    return compute(
+      (bytes) => img.encodeJpg(
+        img.Image.fromBytes(
+            width: width, height: height, bytes: bytes, numChannels: 4),
+        quality: 85,
+      ),
+      pixels!.buffer,
+    );
   }
 }

@@ -65,6 +65,22 @@ cd ../metafter-app && flutter test test/live \
 docker compose -p metafter-smoke down -v
 ```
 
+To sign in through the real app on an emulator, against the local stack
+(`docker compose up` in `../metafter-backend/deploy`, with the `dev` profile):
+
+```bash
+CA=$(docker exec metafter-proxy-1 cat /data/caddy/pki/authorities/local/root.crt | base64 | tr -d '\n')
+adb reverse tcp:8443 tcp:8443 && adb reverse tcp:8425 tcp:8425   # Android only
+flutter drive --flavor local -d <device> \
+  --driver test_driver/integration_test.dart --target integration_test/sign_in_test.dart \
+  --dart-define=API_HOST=localhost:8443 --dart-define=MAILPIT=http://localhost:8425 \
+  --dart-define=EXTRA_CA_B64=$CA
+```
+
+Use Flutter 3.38: the Android build does not work with 3.50 yet. On Apple Silicon
+the iOS app needs a simulator with iOS 18 or older (ML Kit has no arm64 simulator
+build), no `--flavor`, and must be started without `--start-paused`.
+
 ## Build flavors
 
 See `BUILD_INSTRUCTIONS.md`, `BUILD_FLAVORS_GUIDE.md`, and the various

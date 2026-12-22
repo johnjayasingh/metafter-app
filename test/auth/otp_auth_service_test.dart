@@ -163,14 +163,14 @@ void main() {
         (_, _) => _error(429, 'otp_locked', {'retryAfterSec': 840});
     final e = await auth
         .sendCode('a@b.co')
-        .then<ApiException?>((_) => null, onError: (Object e) => e);
+        .then<ApiException?>((_) => null, onError: (Object e) => e as ApiException);
     expect(e!.code, 'otp_locked');
     expect(authMessage(e), 'Too many wrong codes. Try again in 14 minutes.');
 
     server.respond = (_, _) => _error(401, 'otp_invalid', {'attemptsLeft': 1});
     final wrong = await auth
         .verifyCode('a@b.co', '000000')
-        .then<ApiException?>((_) => null, onError: (Object e) => e);
+        .then<ApiException?>((_) => null, onError: (Object e) => e as ApiException);
     expect(authMessage(wrong!), 'That code isn’t right. One try left.');
     expect(ended, 0);
   });

@@ -111,10 +111,10 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen>
             Platform.isIOS ? ImageFormatGroup.bgra8888 : ImageFormatGroup.nv21,
       );
       await camera.initialize();
-      if (_closing) return camera.dispose();
+      if (_closing) return await camera.dispose();
       await camera.lockCaptureOrientation(DeviceOrientation.portraitUp);
       await camera.startImageStream(_onFrame);
-      if (!mounted) return camera.dispose();
+      if (!mounted) return await camera.dispose();
       setState(() => _camera = camera);
     } on CameraException catch (e) {
       unawaited(camera?.dispose());

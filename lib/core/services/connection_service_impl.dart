@@ -125,7 +125,7 @@ class ConnectionServiceImpl implements ConnectionService {
       plain: {
         'from': myCard.sub,
         'requestId': requestId,
-        'card': myCard.toJson(),
+        'card': (await _relayCard(myCard)).toJson(),
         if (note != null) 'note': note,
       },
     );
@@ -239,10 +239,22 @@ class ConnectionServiceImpl implements ConnectionService {
         'from': myCard.sub,
         'requestId': request.id,
         'accepted': accepted,
-        'card': myCard.toJson(),
+        'card': (await _relayCard(myCard)).toJson(),
       },
     );
   }
+
+  /// Longest photo (base64 characters) a relayed card may carry. Sealing
+  /// base64-encodes the card a second time and the relay refuses ciphertext
+  /// over 64 KB, so a typical 128px portrait PNG would make the whole
+  /// request bounce.
+  static const int maxRelayPhotoChars = 36000;
+
+  /// [full], or the same card with the small photo when [full] would not fit.
+  Future<ProfileCard> _relayCard(ProfileCard full) async =>
+      (full.photoBase64?.length ?? 0) > maxRelayPhotoChars
+          ? _profile.buildCard(tinyPhoto: true)
+          : full;
 
   /// Sign + seal [plain] to the peer and deposit it with the relay.
   /// Fetches the peer's keys from the directory when [knownXPub] is missing.

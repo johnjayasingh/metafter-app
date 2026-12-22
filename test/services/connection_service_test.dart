@@ -22,6 +22,7 @@ void main() {
 
   final t0 = DateTime(2026, 7, 7, 12);
   var idCounter = 0;
+  final sealed = <Map<String, dynamic>>[];
 
   setUp(() {
     engine = FakeProximityEngine();
@@ -33,6 +34,7 @@ void main() {
     settings = FakeSettingsRepository();
     messages = FakeMessageRepository();
     idCounter = 0;
+    sealed.clear();
     service = ConnectionServiceImpl(
       engine: engine,
       transport: transport,
@@ -44,8 +46,11 @@ void main() {
       messages: messages,
       codec: EnvelopeCodec(
         signer: (json) async => 'fake-sig',
-        sealer: (xPub, json) async => const SealedBox(
-            ephPubB64: 'eph', nonceB64: 'n', ciphertextB64: 'ct'),
+        sealer: (xPub, json) async {
+          sealed.add(json);
+          return const SealedBox(
+              ephPubB64: 'eph', nonceB64: 'n', ciphertextB64: 'ct');
+        },
         newId: () => 'env-${++idCounter}',
       ),
       newId: () => 'req-${++idCounter}',
@@ -136,6 +141,19 @@ void main() {
       expect(envelope.kind, EnvelopeKind.connectRequest);
       expect(envelope.ciphertext, 'ct');
       expect(engine.sentRequests, isEmpty);
+    });
+
+    test('relay carries the full photo only while it fits', () async {
+      expect(await service.sendRequest(toCard: card('bob')),
+          SendRequestOutcome.sentRelay);
+      profile.fullPhoto = 'A' * (ConnectionServiceImpl.maxRelayPhotoChars + 1);
+      expect(await service.sendRequest(toCard: card('carol')),
+          SendRequestOutcome.sentRelay);
+      expect(
+        [for (final s in sealed) '$s'.contains('tiny-photo')],
+        [false, true],
+      );
+      expect('${sealed.first}', contains('full-photo'));
     });
 
     test('BLE write fails -> falls back to relay', () async {

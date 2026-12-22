@@ -113,7 +113,7 @@ class PushService {
       final settings =
           await FirebaseMessaging.instance.getNotificationSettings();
       if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
-        return requestPermissionAndToken();
+        return await requestPermissionAndToken();
       }
       if (!_granted(settings.authorizationStatus)) return null;
       return _token = await FirebaseMessaging.instance.getToken();

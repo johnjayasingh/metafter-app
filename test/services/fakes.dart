@@ -28,6 +28,9 @@ class FakeProfileRepository implements ProfileRepository {
 
   final ProfileCard _myCard;
 
+  /// What the full-size photo encodes to.
+  String fullPhoto = 'full-photo';
+
   @override
   final ValueNotifier<MyProfile?> profile;
 
@@ -40,7 +43,7 @@ class FakeProfileRepository implements ProfileRepository {
     buildCardCalls.add(tinyPhoto);
     return tinyPhoto
         ? _myCard.copyWith(photoBase64: 'tiny-photo')
-        : _myCard.copyWith(photoBase64: 'full-photo');
+        : _myCard.copyWith(photoBase64: fullPhoto);
   }
 
   @override

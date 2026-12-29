@@ -13,6 +13,8 @@ transport layer.
   (screens, states, animation inventory).
 - [`../metafter-backend/ARCHITECTURE.md`](../metafter-backend/ARCHITECTURE.md)
   — system architecture (BLE protocol, E2E crypto, transport-only cloud).
+- [`../metafter-backend/docs/DEPLOYMENT.md`](../metafter-backend/docs/DEPLOYMENT.md)
+  — the server that is running now, how to build the apps for it, open items.
 
 ## Project layout
 
